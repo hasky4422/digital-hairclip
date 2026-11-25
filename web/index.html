@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Электрозаколки</title>
+<style>
+:root{font:17px system-ui;color:#252033;background:#f6f3fa}*{box-sizing:border-box}
+body{margin:0}main{max-width:34rem;margin:auto;padding:1.25rem}h1{font-size:1.75rem}
+section,details{background:white;border:1px solid #ddd5e8;border-radius:1rem;padding:1rem;margin:1rem 0}
+label,output{display:block;margin:.5rem 0}textarea,input,select,button{font:inherit;max-width:100%}
+textarea{width:100%;min-height:5rem;padding:.65rem;border:1px solid #82758d;border-radius:.5rem}
+button{min-height:44px;padding:.5rem .8rem;border:0;border-radius:.5rem;background:#563581;color:white}
+button:disabled{opacity:.55}summary{cursor:pointer;font-weight:600}li{margin:.6rem 0;overflow-wrap:anywhere}
+figure{margin:1rem 0;display:grid;place-items:center;min-height:5rem;background:#231a2f;color:white;border-radius:.6rem;padding:.75rem;text-align:center;overflow-wrap:anywhere;white-space:pre-wrap}
+img,video{max-width:100%;max-height:12rem}p{margin:.55rem 0}small{display:block}
+.studio{background:#fffafc}.tabs,.actions{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}
+.tabs button[aria-pressed=false],.actions button{background:#efe6f7;color:#51356a}
+#stage{aspect-ratio:320/170;display:grid;position:relative;overflow:hidden;border:6px solid #382d48;font-weight:800;font-size:1.3rem}
+#stage img,#stage video{width:100%;height:100%;max-height:none;object-fit:contain;position:absolute;inset:0}
+#cards{padding-left:1.3rem}#cards button{max-width:100%;overflow-wrap:anywhere;text-align:left}
+#cards button[aria-current=true]{outline:2px solid #68478b;outline-offset:2px}
+.studio textarea{min-height:3rem}
+#stage .sprite{font-family:monospace;animation:blink 2s steps(1) infinite}
+@keyframes blink{50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){#stage .sprite{animation:none}}
+.swatches{display:flex;flex-wrap:wrap;gap:.45rem;margin:.45rem 0}
+.swatches button{width:44px;height:44px;padding:0;background:var(--swatch);border:1px solid #796688}
+.swatches button[aria-pressed=true]{outline:2px solid #51356a;outline-offset:2px}
+.customColor{display:flex;align-items:center;gap:.55rem;width:max-content}
+.customColor input{width:3rem;height:44px}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+.filePicker{position:relative;display:inline-grid;place-items:center;min-height:44px;padding:.45rem .85rem;background:#563581;color:white;border-radius:.5rem}
+.filePicker:focus-within{outline:2px solid #51356a;outline-offset:2px}
+.filePicker input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+:root{color:#241e2c;background:#f4edf1;font-family:system-ui,sans-serif}
+body{background:radial-gradient(ellipse at top right,#f5dbe5,transparent 32rem)}
+main{max-width:60rem;padding:clamp(.8rem,4vw,2rem)}
+h1,h2,h3{margin:0;line-height:1.15}h1{font-size:clamp(2.1rem,7vw,3.8rem);letter-spacing:-.055em}
+h2{font-size:1.5rem}h3{font-size:1.06rem}
+section,.connection{border:1px solid #dfd1da;border-radius:1.25rem;background:#fffafb;padding:clamp(.85rem,3vw,1.5rem);box-shadow:0 8px 24px #482e4110}
+.connection summary{font-weight:700;color:#51364d}
+.studio{display:grid;gap:1rem}
+.tabs{padding:.35rem;border-radius:.9rem;background:#f3e6ed;margin:0}
+.tabs button{flex:1 1 auto}.tabs button[aria-pressed=false]{background:transparent;color:#573952}
+button,.filePicker{background:#683951}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #713b63;outline-offset:3px}
+.actions button{background:#f2e5ef;color:#573952}
+.studioGrid{display:grid;gap:1rem}.studioGrid>*{min-width:0}
+@media(min-width:720px){.studioGrid{grid-template-columns:1.05fr .95fr;align-items:start}}
+.previewPanel{min-width:0}#stage{margin:.65rem 0;border:8px solid #332837;border-radius:1.25rem;box-shadow:0 8px 0 #d9c4d1}
+.editorPanel{padding:1rem;border-radius:1rem;background:#f8eff4}
+select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99dac;border-radius:.4rem;background:white;color:#302339}
+#cards{display:flex;flex-wrap:wrap;gap:.45rem;padding:0;list-style:none}#cards li{margin:0;max-width:100%}
+#cards button{background:#f5e9f0;color:#52364b}
+#cards button[aria-current=true]{background:#683951;color:white;outline:none}
+.library{border-top:1px solid #e5d7df;padding-top:1rem}
+.libraryGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.2rem),1fr));gap:.65rem;margin-top:.65rem}
+.libraryCard{min-width:0;display:grid;grid-template-rows:auto 1fr auto;gap:.45rem;padding:.4rem;border:1px solid #e6d9e0;border-radius:.8rem;background:#fff}
+.libraryThumb{aspect-ratio:2;display:grid;place-items:center;text-align:center;overflow:hidden;border-radius:.48rem;color:#302339;font-weight:750}
+.libraryThumb canvas{width:100%;height:100%;image-rendering:pixelated}
+.libraryCard button{width:100%;padding:.25rem;background:#f5e9f0;color:#573952}
+.libraryCard strong{font-size:.84rem;padding:0 .15rem}
+.studio small,.connection output{color:#604f60}
+</style>
+<main>
+<h1>Студия заколки</h1>
+<details class="connection"><summary>Подключённая заколка</summary><form id="statusForm">
+<label for="statusText">Текст на экране</label>
+<textarea id="statusText" disabled></textarea>
+<figure id="textPreview" aria-label="Предпросмотр текста"></figure>
+<button id="save" disabled>Сохранить на заколке</button>
+</form>
+<p id="deviceMode" role="status"></p><output id="result" role="status">Читаем состояние заколки…</output>
+<button id="refresh" type="button">Обновить связь</button>
+</details>
+<section class="studio">
+
+<div class="tabs" aria-label="Выбор ленты">
+<button id="screenTab" aria-pressed="true">Лента экрана</button>
+<button id="moodTab" aria-pressed="false">Настроения</button>
+</div>
+<div class="studioGrid"><div class="previewPanel"><h2 id="activeHeading">Активная лента</h2><figure id="stage" aria-label="Предпросмотр карточки"></figure>
+<div class="actions">
+<button id="nextCard">Next →</button>
+<button id="playCards">Играть ленту</button>
+<button id="addCard">Добавить карточку</button>
+</div>
+<ol id="cards"></ol></div><div class="editorPanel"><h3>Настройки карточки</h3>
+<label for="cardKind">Тип карточки</label>
+<select id="cardKind"><option value="text">Текст</option><option value="image">Картинка</option><option value="animation">Анимация</option></select>
+<div id="textSettings">
+<label for="cardText">Текст карточки</label>
+<textarea id="cardText"></textarea>
+<label for="backgroundKind">Фон</label>
+<select id="backgroundKind"><option value="solid">Однотонный</option><option value="gradient">Градиент</option></select>
+<p id="colorALabel">Основной цвет</p><div id="colorA" class="swatches" role="group" aria-labelledby="colorALabel"></div><label class="customColor">Свой основной цвет <input id="customA" type="color"></label>
+<div id="colorBGroup"><p id="colorBLabel">Второй цвет</p><div id="colorB" class="swatches" role="group" aria-labelledby="colorBLabel"></div><label class="customColor">Свой второй цвет <input id="customB" type="color"></label></div>
+</div>
+<div id="mediaSettings" hidden>
+<label class="filePicker">Выбрать файл<input id="mediaFile" type="file"></label>
+<small id="fileNote" role="status"></small><div id="imagePresets"><p>Готовые картинки</p><div class="actions" id="presetButtons"></div></div>
+</div>
+<div id="durationGroup"><label for="duration">Время показа, с</label><input id="duration" type="number" min="1" max="60" step="1"></div>
+<div class="actions">
+<button id="moveUp">Выше</button><button id="moveDown">Ниже</button><button id="removeCard">Удалить</button>
+<button id="copyText">В поле отправки</button>
+</div>
+</div></div><div class="library" id="library"><h2>Библиотека заготовок</h2><div class="libraryGrid" id="libraryGrid"></div></div><p id="studioNote" role="status"></p>
+<button id="saveCatalog" type="button">Сохранить текстовые карточки списка</button>
+<small>Цвета и медиа доступны в предпросмотре. Кнопка сохраняет текстовые карточки выбранного списка на заколке.</small>
+</section>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const field = byId('statusText');
+const save = byId('save');
+const refresh = byId('refresh');
+const result = byId('result');
+let loaded = false;
+let edited = false;
+
+function previewText() {
+  byId('textPreview').textContent = field.value || 'Пустой экран';
+}
+
+function showState(state) {
+  if (typeof state.statusText !== 'string' || !['normal', 'moods'].includes(state.mode)) {
+    throw new Error('Получен некорректный ответ платы');
+  }
+  byId('deviceMode').textContent = state.mode === 'moods' ? 'На заколке открыты «Настроения»' : 'На заколке открыт обычный режим';
+}
+
+async function request(path, options) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(path, { ...options, cache: 'no-store', signal: controller.signal });
+    if (!response.ok) throw new Error('Ошибка запроса (HTTP ' + response.status + ')');
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function update(saving) {
+  save.disabled = refresh.disabled = true;
+  field.disabled = true;
+  result.textContent = saving ? 'Сохраняем…' : 'Читаем состояние заколки…';
+  try {
+    if (saving && new TextEncoder().encode(field.value).length > 120) throw new Error('Максимум 120 байт UTF-8.');
+    const state = saving
+      ? await request('/api/status', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ statusText: field.value })
+        })
+      : await request('/api/state');
+    showState(state);
+    if (saving || !edited) field.value = state.statusText;
+    if (saving) edited = false;
+    loaded = true;
+    previewText();
+    result.textContent = saving ? 'Текст сохранён на заколке.' : 'Состояние заколки обновлено.';
+  } catch (error) {
+    result.textContent = (saving ? 'Сохранение не подтверждено. ' : 'Не удалось прочитать состояние. ') +
+      (error.name === 'AbortError' ? 'Плата не ответила вовремя.' : error.message);
+  } finally {
+    refresh.disabled = false;
+    save.disabled = field.disabled = !loaded;
+  }
+}
+
+field.addEventListener('input', () => { edited = true; previewText(); });
+refresh.addEventListener('click', () => update(false));
+byId('statusForm').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!save.disabled) update(true);
+});
+
+const palette = [
+  ['Лаванда', '#ded2fa'], ['Мята', '#ceefd9'], ['Персик', '#ffdcc6'],
+  ['Розовый', '#f9cde0'], ['Голубой', '#cce5fa'], ['Кремовый', '#fff0c9']
+];
+function makeCard(text, color = 0) {
+  return { kind: 'text', text, color, second: 4, background: 'solid', duration: 4 };
+}
+const lanes = {
+  screen: [makeCard('Всё ок', 3), { ...makeCard('Ночное небо'), kind: 'animation', sample: true }, { ...makeCard('Кот под луной'), kind: 'image', scene: 'cat' }],
+  mood: [makeCard('Устала'), makeCard('Мне весело', 2), makeCard('Думаю', 3)]
+};
+const selected = { screen: 0, mood: 0 };
+let lane = 'screen';
+let timer;
+const cards = () => lanes[lane];
+const current = () => cards()[selected[lane]];
+const stage = byId('stage');
+const kind = byId('cardKind');
+const cardText = byId('cardText');
+const background = byId('backgroundKind');
+const colorControls = [['colorA', 'customA', 'color'], ['colorB', 'customB', 'second']];
+
+const duration = byId('duration');
+const mediaFile = byId('mediaFile');
+const colorValue = value => typeof value === 'number' ? palette[value][1] : value;
+for (const [group, picker, key] of colorControls) {
+  palette.forEach(([name, hex], index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-label', name);
+    button.style.setProperty('--swatch', hex);
+    button.onclick = () => changeColor(key, index);
+    byId(group).append(button);
+  });
+  byId(picker).oninput = event => changeColor(key, event.target.value);
+}
+function showColors() {
+  for (const [group, picker, key] of colorControls) {
+    const value = colorValue(current()[key]);
+    byId(picker).value = value;
+    Array.from(byId(group).children).forEach((button, index) => {
+      button.setAttribute('aria-pressed', palette[index][1] === value);
+    });
+  }
+}
+function changeColor(key, value) {
+  stop();
+  current()[key] = value;
+  showColors();
+  paint();
+}
+function textColor(first, second) {
+  const luminance = hex => {
+    const rgb = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255);
+    const [r, g, b] = rgb.map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  const edges = [luminance(first), luminance(second)];
+  const black = (Math.min(...edges) + .05) / .05;
+  const white = 1.05 / (Math.max(...edges) + .05);
+  return { ink: black >= white ? '#000' : '#fff', outline: Math.max(black, white) < 4.5 };
+}
+const scenes = { cat: 'Кот под луной', sunset: 'Розовый закат', arcade: 'Ретро-монитор' };
+
+function sceneCanvas(scene) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 16;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', scenes[scene]);
+  const ctx = canvas.getContext('2d');
+  const rect = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  if (scene === 'cat') {
+    rect('#2a224b', 0, 0, 32, 16);
+    rect('#4b3774', 0, 12, 32, 4);
+    rect('#ffe1a2', 23, 2, 4, 5);
+    rect('#2a224b', 25, 1, 3, 4);
+    for (const [x, y] of [[4,3],[10,2],[16,4],[28,6],[2,8]]) rect('#c5a9ec', x, y, 1, 1);
+    rect('#e0b9ec', 9, 8, 10, 5);
+    rect('#e0b9ec', 9, 6, 2, 3);
+    rect('#e0b9ec', 17, 6, 2, 3);
+    rect('#e0b9ec', 18, 11, 5, 1);
+    rect('#4b3774', 11, 10, 2, 1);
+    rect('#4b3774', 15, 10, 2, 1);
+  } else if (scene === 'sunset') {
+    ['#544271','#825687','#be7197','#e897aa','#ffc5ae'].forEach((color, i) => rect(color, 0, i * 3, 32, 3));
+    rect('#ffe8b5', 20, 5, 6, 6);
+    rect('#f7b4c4', 2, 5, 9, 1);
+    rect('#f7b4c4', 6, 7, 9, 1);
+    [[0,11,4],[5,9,4],[10,12,5],[16,10,4],[24,12,3],[28,9,4]].forEach(([x,y,w]) => {
+      rect('#453557', x, y, w, 16 - y);
+      rect('#ffd199', x + 1, y + 2, 1, 1);
+    });
+  } else {
+    rect('#33274d', 0, 0, 32, 16);
+    rect('#dda9c6', 6, 2, 20, 11);
+    rect('#51395d', 8, 3, 15, 8);
+    rect('#b6eedc', 9, 4, 13, 6);
+    rect('#e25886', 12, 5, 2, 2);
+    rect('#e25886', 16, 5, 2, 2);
+    rect('#e25886', 12, 6, 6, 1);
+    rect('#e25886', 13, 7, 4, 1);
+    rect('#e25886', 14, 8, 2, 1);
+    rect('#a97baf', 11, 13, 10, 2);
+  }
+  return canvas;
+}
+
+for (const [scene, title] of Object.entries(scenes)) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = title;
+  button.onclick = () => {
+    stop();
+    release(current());
+    current().scene = scene;
+    current().name = title;
+    render();
+  };
+  byId('presetButtons').append(button);
+}
+function paint() {
+  const card = current();
+  const firstColor = colorValue(card.color);
+  const secondColor = colorValue(card.second);
+  stage.style.background = card.background === 'gradient'
+    ? 'linear-gradient(135deg,' + firstColor + ',' + secondColor + ')' : firstColor;
+  const contrast = textColor(firstColor, card.background === 'gradient' ? secondColor : firstColor);
+  stage.style.color = contrast.ink;
+  stage.style.textShadow = card.kind === 'text' && contrast.outline
+    ? (contrast.ink === '#000' ? '#fff' : '#000') + ' 0 0 3px' : '';
+  stage.textContent = card.text || 'Пустая карточка';
+  if (card.kind === 'text') return;
+  stage.style.background = '#29203c';
+  stage.style.color = '#fff0e8';
+  if (card.url) {
+    const element = document.createElement(card.video ? 'video' : 'img');
+    if (card.video) {
+      element.playsInline = element.muted = element.loop = element.autoplay = true;
+      element.controls = true;
+    } else element.alt = card.name;
+    element.addEventListener('error', () => {
+      if (stage.contains(element)) stage.textContent = 'Не удалось открыть файл';
+    });
+    element.src = card.url;
+    stage.replaceChildren(element);
+  } else if (card.scene) {
+    stage.replaceChildren(sceneCanvas(card.scene));
+  } else if (card.sample) {
+    const stars = document.createElement('span');
+    stars.className = 'sprite';
+    stars.textContent = '✦  ☾  ✧';
+    stage.replaceChildren(stars);
+  } else stage.textContent = 'Выбери файл';
+}
+function drawList() {
+  byId('cards').replaceChildren(...cards().map((card, index) => {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.textContent = card.kind === 'text' ? card.text || 'Пустой текст'
+      : card.name || scenes[card.scene] || (card.sample ? 'Ночное небо' : card.kind === 'image' ? 'Картинка' : 'Анимация');
+    button.setAttribute('aria-current', index === selected[lane]);
+    button.addEventListener('click', () => {
+      stop();
+      selected[lane] = index;
+      render();
+    });
+    row.append(button);
+    return row;
+  }));
+}
+function render() {
+  const card = current();
+  kind.value = card.kind;
+  kind.disabled = lane === 'mood';
+  cardText.value = card.text;
+  background.value = card.background;
+  showColors();
+  duration.value = card.duration;
+  mediaFile.value = '';
+  mediaFile.accept = card.kind === 'image' ? 'image/*,.heic,.heif' : 'image/gif,video/*,.gif,.mp4,.mov,.webm';
+  byId('imagePresets').hidden = card.kind !== 'image';
+  byId('fileNote').textContent = card.name || scenes[card.scene] || '';
+  byId('textSettings').hidden = card.kind !== 'text';
+  byId('mediaSettings').hidden = card.kind === 'text';
+  byId('colorBGroup').hidden = card.background !== 'gradient';
+  byId('durationGroup').hidden = byId('playCards').hidden = lane === 'mood';
+  byId('copyText').hidden = card.kind !== 'text';
+  byId('library').hidden = lane !== 'screen';
+  byId('activeHeading').textContent = lane === 'screen' ? 'Активная лента' : 'Список настроений';
+  byId('removeCard').disabled = cards().length < 2;
+  byId('moveUp').disabled = selected[lane] === 0;
+  byId('moveDown').disabled = selected[lane] === cards().length - 1;
+  drawList();
+  paint();
+}
+function stop() {
+  clearTimeout(timer);
+  timer = undefined;
+  byId('playCards').textContent = 'Играть ленту';
+}
+function next() {
+  selected[lane] = (selected[lane] + 1) % cards().length;
+  render();
+}
+function schedule() {
+  timer = setTimeout(() => { next(); schedule(); }, current().duration * 1000);
+}
+for (const [id, name] of [['screenTab','screen'], ['moodTab','mood']]) {
+  byId(id).addEventListener('click', () => {
+    stop();
+    lane = name;
+    byId('screenTab').setAttribute('aria-pressed', name === 'screen');
+    byId('moodTab').setAttribute('aria-pressed', name === 'mood');
+    render();
+  });
+}
+byId('nextCard').onclick = () => { stop(); next(); };
+byId('playCards').onclick = () => {
+  if (timer !== undefined) { stop(); return; }
+  byId('playCards').textContent = 'Пауза';
+  schedule();
+};
+byId('addCard').onclick = () => {
+  stop();
+  selected[lane] = cards().push(makeCard('')) - 1;
+  render();
+  cardText.focus();
+};
+function move(offset) {
+  stop();
+  const index = selected[lane];
+  const destination = index + offset;
+  cards().splice(destination, 0, cards().splice(index, 1)[0]);
+  selected[lane] = destination;
+  render();
+}
+byId('moveUp').onclick = () => move(-1);
+byId('moveDown').onclick = () => move(1);
+function release(card) {
+  if (card.url) URL.revokeObjectURL(card.url);
+  delete card.url;
+  delete card.name;
+  delete card.video;
+  delete card.scene;
+}
+byId('removeCard').onclick = () => {
+  stop();
+  release(cards().splice(selected[lane], 1)[0]);
+  selected[lane] = Math.min(selected[lane], cards().length - 1);
+  render();
+};
+kind.onchange = () => {
+  stop();
+  release(current());
+  current().sample = false;
+  current().kind = kind.value;
+  render();
+};
+cardText.oninput = () => { stop(); current().text = cardText.value; drawList(); paint(); };
+background.onchange = () => {
+  current().background = background.value;
+  byId('colorBGroup').hidden = background.value !== 'gradient';
+  paint();
+};
+duration.onchange = () => {
+  stop();
+  current().duration = Math.min(60, Math.max(1, Math.round(Number(duration.value)) || 1));
+  duration.value = current().duration;
+};
+mediaFile.onchange = () => {
+  const file = mediaFile.files[0];
+  if (!file) return;
+  const card = current();
+  const video = file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
+  const gif = file.type === 'image/gif' || /\.gif$/i.test(file.name);
+  const image = file.type.startsWith('image/') || /\.(png|jpe?g|webp|avif|heic|heif|bmp)$/i.test(file.name);
+  const allowed = card.kind === 'image' ? image && !gif : video || gif;
+  if (!allowed) {
+    byId('fileNote').textContent = gif ? 'Для GIF выбери тип «Анимация».' : 'Формат не подходит для этой карточки.';
+    mediaFile.value = '';
+    return;
+  }
+  stop();
+  release(card);
+  card.url = URL.createObjectURL(file);
+  card.sample = false;
+  card.name = file.name;
+  card.video = video;
+  render();
+};
+byId('copyText').onclick = () => {
+  if (field.disabled) {
+    field.closest('details').open = true;
+    byId('studioNote').textContent = 'Сначала подключись к заколке и обнови связь.';
+    return;
+  }
+  field.value = current().text;
+  edited = true;
+  previewText();
+  byId('studioNote').textContent = 'Текст в поле отправки. Нажми «Отправить текст».';
+  field.closest('details').open = true;
+  field.focus();
+};
+const templates = [
+  ...Object.entries(scenes).map(([scene, name]) => ({ ...makeCard(name), kind: 'image', scene, name })),
+  { ...makeCard('Ночное небо'), kind: 'animation', sample: true },
+  { ...makeCard('Ща приду', 3), background: 'gradient', second: 0 },
+  makeCard('Чай пью', 1),
+  { ...makeCard('В наушниках', 0), background: 'gradient', second: 4 },
+  makeCard('Хочу спать', 5),
+  { ...makeCard('Гуляю', 2), background: 'gradient', second: 3 }
+];
+
+for (const template of templates) {
+  const tile = document.createElement('article');
+  tile.className = 'libraryCard';
+  const thumb = document.createElement('div');
+  thumb.className = 'libraryThumb';
+  thumb.setAttribute('aria-hidden', 'true');
+  if (template.scene) thumb.append(sceneCanvas(template.scene));
+  else if (template.sample) {
+    thumb.style.background = '#29203c';
+    thumb.style.color = '#fff0e8';
+    thumb.textContent = '✦  ☾  ✧';
+  } else {
+    const first = colorValue(template.color);
+    const second = colorValue(template.second);
+    thumb.style.background = template.background === 'gradient'
+      ? 'linear-gradient(135deg,' + first + ',' + second + ')' : first;
+    thumb.textContent = template.text;
+  }
+  const title = document.createElement('strong');
+  title.textContent = template.text;
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.textContent = 'В ленту';
+  add.setAttribute('aria-label', 'Добавить в ленту: ' + template.text);
+  add.onclick = () => {
+    stop();
+    selected.screen = lanes.screen.push({ ...template }) - 1;
+    render();
+    byId('studioNote').textContent = 'Добавлено в ленту: ' + template.text;
+  };
+  tile.append(thumb, title, add);
+  byId('libraryGrid').append(tile);
+}
+render();
+previewText();
+let activitySentAt = 0;
+function recordActivity(event) {
+  if (!event.isTrusted || Date.now() - activitySentAt < 15000) return;
+  activitySentAt = Date.now();
+  fetch('/api/session/activity', { method: 'POST' }).catch(() => {});
+}
+document.addEventListener('click', recordActivity);
+document.addEventListener('input', recordActivity);
+
+byId('saveCatalog').addEventListener('click', async () => {
+  const button = byId('saveCatalog');
+  const note = byId('studioNote');
+  const mode = lane === 'mood' ? 'moods' : 'normal';
+  const items = cards().filter(card => card.kind === 'text' && card.text.trim())
+    .map(card => ({ statusText: card.text }));
+  if (!items.length || items.length > 12 || items.some(item => new TextEncoder().encode(item.statusText).length > 120)) {
+    note.textContent = 'Добавь от 1 до 12 текстовых карточек. Максимум 120 байт UTF-8 на карточку.';
+    return;
+  }
+  button.disabled = true;
+  try {
+    await request('/api/statuses?mode=' + mode, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(items)
+    });
+    note.textContent = 'Список сохранён на заколке.';
+  } catch (error) {
+    note.textContent = 'Сохранение списка не подтверждено. ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+update(false);
+</script>
+</html>
+
+
+
+
+
+
+
+
+
