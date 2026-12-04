@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Электрозаколки</title>
 <style>
 :root{font:17px system-ui;color:#252033;background:#f6f3fa}*{box-sizing:border-box}
@@ -16,19 +16,16 @@ img,video{max-width:100%;max-height:12rem}p{margin:.55rem 0}small{display:block}
 .studio{background:#fffafc}.tabs,.actions{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}
 .tabs button[aria-pressed=false],.actions button{background:#efe6f7;color:#51356a}
 #stage{aspect-ratio:320/170;display:grid;position:relative;overflow:hidden;border:6px solid #382d48;font-weight:800;font-size:1.3rem}
-#stage img,#stage video{width:100%;height:100%;max-height:none;object-fit:contain;position:absolute;inset:0}
+#stage img,#stage video,#stage .presetMovie{width:100%;height:100%;max-height:none;object-fit:cover;position:absolute;inset:0}
 #cards{padding-left:1.3rem}#cards button{max-width:100%;overflow-wrap:anywhere;text-align:left}
 #cards button[aria-current=true]{outline:2px solid #68478b;outline-offset:2px}
 .studio textarea{min-height:3rem}
-#stage .sprite{font-family:monospace;animation:blink 2s steps(1) infinite}
-@keyframes blink{50%{opacity:.45}}
-@media(prefers-reduced-motion:reduce){#stage .sprite{animation:none}}
 .swatches{display:flex;flex-wrap:wrap;gap:.45rem;margin:.45rem 0}
 .swatches button{width:44px;height:44px;padding:0;background:var(--swatch);border:1px solid #796688}
 .swatches button[aria-pressed=true]{outline:2px solid #51356a;outline-offset:2px}
 .customColor{display:flex;align-items:center;gap:.55rem;width:max-content}
 .customColor input{width:3rem;height:44px}
-#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
 .filePicker{position:relative;display:inline-grid;place-items:center;min-height:44px;padding:.45rem .85rem;background:#563581;color:white;border-radius:.5rem}
 .filePicker:focus-within{outline:2px solid #51356a;outline-offset:2px}
 .filePicker input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
@@ -37,8 +34,23 @@ body{background:radial-gradient(ellipse at top right,#f5dbe5,transparent 32rem)}
 main{max-width:60rem;padding:clamp(.8rem,4vw,2rem)}
 h1,h2,h3{margin:0;line-height:1.15}h1{font-size:clamp(2.1rem,7vw,3.8rem);letter-spacing:-.055em}
 h2{font-size:1.5rem}h3{font-size:1.06rem}
-section,.connection{border:1px solid #dfd1da;border-radius:1.25rem;background:#fffafb;padding:clamp(.85rem,3vw,1.5rem);box-shadow:0 8px 24px #482e4110}
-.connection summary{font-weight:700;color:#51364d}
+section{border:1px solid #dfd1da;border-radius:1.25rem;background:#fffafb;padding:clamp(.85rem,3vw,1.5rem);box-shadow:0 8px 24px #482e4110}
+.storagePanel{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.25rem .75rem;margin:.65rem 0;padding:.1rem .65rem;border:1px solid #dfd1da;border-radius:.75rem;background:#fffafb}
+.memoryReadout{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin:0;padding:.3rem 0;font-size:.8rem;font-variant-numeric:tabular-nums}
+.memoryReadout div{display:flex;align-items:baseline;gap:.3rem;white-space:nowrap}
+.memoryReadout dt{font-weight:700}
+.memoryReadout dd{margin:0;color:#604f60}
+.memoryReadout meter{width:clamp(3rem,9vw,5rem);vertical-align:middle;margin-right:.25rem}
+.memoryHint{flex-basis:100%;font-size:.78rem;margin:0 0 .35rem;color:#604f60}
+#brightness{display:block;width:100%;min-height:44px;margin:0;accent-color:#683951}
+label[for="brightness"] output{display:inline;font-variant-numeric:tabular-nums}
+.deviceCards ul{list-style:none;padding:0}
+.deviceCards li{display:flex;gap:.7rem;align-items:center;font-size:.88rem}
+.deviceCards img{width:5rem;aspect-ratio:32/17;object-fit:cover;border-radius:.35rem}
+.deviceCards li span{flex:1;overflow-wrap:anywhere}
+.deviceCards li button{flex:none;background:#f2e3e9;color:#71364d;font-size:.8rem}
+.storagePanel button{min-height:44px;padding:.2rem .5rem;background:transparent;color:#573952;font-size:.8rem;text-decoration:underline}
+#textSize,#textSpeed{width:min(100%,20rem);min-height:44px;accent-color:#683951}
 .studio{display:grid;gap:1rem}
 .tabs{padding:.35rem;border-radius:.9rem;background:#f3e6ed;margin:0}
 .tabs button{flex:1 1 auto}.tabs button[aria-pressed=false]{background:transparent;color:#573952}
@@ -59,28 +71,141 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
 .libraryThumb canvas{width:100%;height:100%;image-rendering:pixelated}
 .libraryCard button{width:100%;padding:.25rem;background:#f5e9f0;color:#573952}
 .libraryCard strong{font-size:.84rem;padding:0 .15rem}
-.studio small,.connection output{color:#604f60}
+.libraryMeta{display:grid;gap:.12rem;min-width:0;overflow-wrap:anywhere}
+.libraryMeta small{font-size:.75rem;color:#614456;padding:0 .15rem}
+.studio small{color:#604f60}
+.libraryThumb img{width:100%;height:100%;object-fit:cover}
+.pixelLoop{position:absolute;inset:0;overflow:hidden}
+#stage .pixelLoop canvas{opacity:0;animation:pixelFrame 1.6s steps(1,end) infinite}
+#stage .pixelLoop canvas:nth-child(1){animation-delay:0s}
+#stage .pixelLoop canvas:nth-child(2){animation-delay:-1.2s}
+#stage .pixelLoop canvas:nth-child(3){animation-delay:-.8s}
+#stage .pixelLoop canvas:nth-child(4){animation-delay:-.4s}
+@keyframes pixelFrame{0%{opacity:1}25%,100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){
+  #stage .pixelLoop canvas{animation:none}
+  #stage .pixelLoop canvas:first-child{opacity:1}
+}
+[hidden]{display:none!important}
+.topNav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+.topNav a{padding:.65rem .85rem;border-radius:.65rem;color:#573952;text-decoration:none}
+.topNav a[aria-current=page]{background:#683951;color:white}
+.wifiPage{max-width:41rem}.wifiPage form{margin:1rem 0}
+.networks{border:0;margin:0;padding:0;min-width:0}
+.networks legend{font-weight:700}
+.network{display:grid;grid-template-columns:auto 1fr;gap:.6rem;align-items:center;border:1px solid #dfd1da;border-radius:.7rem;padding:.6rem;min-height:48px}
+.network:has(input:checked){border-color:#683951;background:#f8edf4}
+.network strong,.network small{display:block;overflow-wrap:anywhere}
+.wifiPage input[type=password]{display:block;width:100%;min-height:44px;padding:.55rem;border:1px solid #b99dac;border-radius:.5rem}
+.wifiPage progress{width:100%;accent-color:#683951}
+#stage{container-type:inline-size;--stage-width:100cqw}.stageText{max-width:100%;font-size:var(--text-size,3.25rem);line-height:1.05;overflow-wrap:anywhere}
+.stageText[data-motion=left],.stageText[data-motion=right]{position:absolute;left:100%;max-width:none;width:max-content;white-space:pre;animation:scrollText var(--period) linear infinite}
+.stageText[data-motion=right]{animation-direction:reverse}
+.stageText[data-motion=pulse]{animation:pulseText var(--period) ease-in-out infinite}
+.stageText[data-motion=fade]{animation:fadeText var(--period) ease-in-out infinite}
+@keyframes scrollText{to{transform:translateX(calc(-100% - var(--stage-width)))}}
+@keyframes pulseText{0%,100%{transform:scale(.9)}50%{transform:scale(1)}}
+@keyframes fadeText{0%,100%{opacity:.2}35%,70%{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+  #stage .stageText{animation:none;position:static;max-width:100%;white-space:pre-wrap}
+}
+.mobileOnly{display:none}
+@media(min-width:720px){.publishBar{display:contents}}
+@media(max-width:719px){
+  .mobileOnly{display:inline}
+  .desktopOnly{display:none}
+  .previewHeading{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+  .previewHeading a{display:flex;align-items:center;min-height:44px;color:var(--accent);font-size:.78rem}
+  :root{--ink:#281c31;--accent:#663756;--line:#e5d6e1;--paper:#fffafd}
+  body{background:#f7eff5;color:var(--ink)}
+  main{padding:calc(1rem + env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) 1rem max(1rem,env(safe-area-inset-left))}
+  h1{font-size:clamp(1.65rem,7vw,2.15rem);letter-spacing:-.045em}
+  h2{font-size:1.15rem}
+  .topNav{gap:.35rem;margin:.7rem 0 1rem;border-bottom:1px solid var(--line);padding-bottom:.55rem}
+  .topNav a{display:flex;align-items:center;min-height:44px;padding:.45rem .65rem;font-size:.88rem}
+  #studioPage{display:flex;flex-direction:column;padding-bottom:calc(7rem + env(safe-area-inset-bottom))}
+  .studio{order:1;margin:0;padding:.8rem;gap:.9rem;background:var(--paper)}
+  .deviceTools{order:2;margin-top:.8rem}
+  #loadNote:empty,#studioNote:empty{display:none}
+  .tabs{gap:.2rem;padding:.22rem}
+  .tabs button{flex:1;font-size:.86rem;padding:.35rem}
+  #stage{margin:.55rem 0 .85rem;min-height:0;border-width:5px;border-radius:.85rem;box-shadow:0 4px 0 #d9c4d1}
+  .previewPanel .actions{gap:.35rem}
+  .previewPanel .actions button{font-size:.8rem;padding:.35rem .55rem}
+  #cards{flex-wrap:nowrap;overflow-x:auto;padding:.2rem .15rem .5rem;margin:.3rem 0 0}
+  #cards li{flex:0 0 auto;max-width:75%}
+  #cards button{font-size:.85rem}
+  .editorPanel{border:1px solid var(--line);padding:.8rem;background:#f8f0f6}
+  .editorPanel select,.editorPanel textarea{width:100%}
+  .editorPanel label{font-size:.88rem}
+  .editorPanel input[type=range]{width:100%}
+  .libraryGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .libraryCard button{font-size:.82rem}
+  .publishBar{position:fixed;inset:auto 0 0;z-index:5;background:var(--paper);border-top:1px solid var(--line);
+    box-shadow:0 -5px 24px #38213914;padding:.45rem max(1rem,env(safe-area-inset-right)) calc(.45rem + env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left))}
+  .publishBar .actions{display:grid;grid-template-columns:1.2fr 1fr;gap:.4rem;margin:0}
+  .publishBar button{font-size:.85rem;padding:.35rem}
+  #showCard{background:var(--accent);color:white}
+  #studioNote{font-size:.8rem;margin:0 0 .35rem;max-height:3.5rem;overflow:auto}
+  html{scroll-padding-bottom:8rem}
+  .wifiPage{padding:.9rem;margin:0}
+  .wifiPage p{font-size:.9rem}
+}
 </style>
 <main>
 <h1>Студия заколки</h1>
-<details class="connection"><summary>Подключённая заколка</summary><form id="statusForm">
-<label for="statusText">Текст на экране</label>
-<textarea id="statusText" disabled></textarea>
-<figure id="textPreview" aria-label="Предпросмотр текста"></figure>
-<button id="save" disabled>Сохранить на заколке</button>
-</form>
-<p id="deviceMode" role="status"></p><output id="result" role="status">Читаем состояние заколки…</output>
-<button id="refresh" type="button">Обновить связь</button>
+<nav class="topNav" aria-label="Разделы редактора">
+<a id="navStudio" href="#studio">Ленты</a>
+<a id="navWifi" href="#wifi">Wi‑Fi и обновление</a>
+</nav>
+<div id="studioPage">
+<div class="deviceTools" id="deviceTools">
+<div class="storagePanel">
+<dl class="memoryReadout" aria-label="Память заколки, занято из доступного" aria-live="polite">
+<div><dt>Файлы</dt><dd><meter id="storageMeter" min="0" max="100" hidden aria-label="Занято места для файлов"></meter><span id="storageText">—</span></dd></div>
+<div><dt>ОЗУ</dt><dd><meter id="ramMeter" min="0" max="100" hidden aria-label="Занято оперативной памяти"></meter><span id="ramText">—</span></dd></div>
+</dl>
+<button id="refresh" type="button" aria-label="Обновить показания памяти">Обновить</button>
+<p class="memoryHint">Файлы хранят карточки, ОЗУ нужна для их показа и работы Wi-Fi.</p>
+</div>
+<details class="deviceCards"><summary>Что хранится на заколке</summary><p id="deviceCardsNote" role="status" hidden></p><div id="deviceCards"></div></details>
+<details id="batteryLogs"><summary>Журнал аккумулятора</summary>
+<p id="batteryCalibration" hidden></p>
+<button type="button" id="resetBatteryCalibration" hidden>Сбросить автообучение</button>
+<p>Дважды нажми USER без USB, чтобы начать или остановить запись расхода.</p>
+<p><strong>Тест заряда.</strong> Дважды нажми BOOT без USB и подключи зарядку после появления TST. Когда красный светодиод погаснет, снова дважды нажми BOOT. Затем отключи USB, подожди несколько секунд и ещё раз дважды нажми BOOT.</p>
+<div class="actions" id="batteryLog">
+<button type="button" id="downloadBatteryLog">Скачать CSV расхода</button>
+<button type="button" data-delete-log="" aria-label="Удалить текущий журнал">Удалить CSV</button>
+</div>
+<div class="actions">
+<button type="button" id="readChargeTest">Результат заряда</button>
+<a id="chargeLog" href="/api/charge-log.csv" download hidden>Скачать CSV заряда</a>
+<button type="button" data-delete-log="charge" aria-label="Удалить журнал заряда" hidden>Удалить</button>
+</div>
+<div class="actions" id="previousBatteryLog" hidden>
+<a href="/api/battery-log.csv?previous=1" download>Скачать журнал прошлой версии</a>
+<button type="button" data-delete-log="1" aria-label="Удалить журнал прошлой версии">Удалить</button>
+</div>
+<div class="actions" id="batteryLogV2" hidden>
+<a href="/api/battery-log.csv?previous=2" download>Скачать журнал без температуры</a>
+<button type="button" data-delete-log="2" aria-label="Удалить журнал без температуры">Удалить</button>
+</div>
+<p id="batteryLogNote" role="status"></p>
 </details>
-<section class="studio">
+<label for="brightness">Яркость заколки <output id="brightnessValue">—</output></label>
+<input id="brightness" type="range" min="1" max="16" value="16" disabled>
+</div>
+<p id="loadNote" role="status"></p><button type="button" id="retryLists" hidden>Загрузить списки ещё раз</button>
+<section class="studio" id="studioControls" inert>
 
 <div class="tabs" aria-label="Выбор ленты">
 <button id="screenTab" aria-pressed="true">Лента экрана</button>
 <button id="moodTab" aria-pressed="false">Настроения</button>
 </div>
-<div class="studioGrid"><div class="previewPanel"><h2 id="activeHeading">Активная лента</h2><figure id="stage" aria-label="Предпросмотр карточки"></figure>
+<div class="studioGrid"><div class="previewPanel"><div class="previewHeading"><h2 id="activeHeading">Активная лента</h2><a class="mobileOnly" href="#deviceTools">Заколка</a></div><figure id="stage" aria-label="Предпросмотр карточки"></figure>
 <div class="actions">
-<button id="nextCard">Next →</button>
+<button id="nextCard"><span class="desktopOnly">Next →</span><span class="mobileOnly">Дальше →</span></button>
 <button id="playCards">Играть ленту</button>
 <button id="addCard">Добавить карточку</button>
 </div>
@@ -90,6 +215,14 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
 <div id="textSettings">
 <label for="cardText">Текст карточки</label>
 <textarea id="cardText"></textarea>
+<label><input id="autoTextColor" type="checkbox" checked> Автоматический цвет текста</label>
+<label class="customColor" id="textColorGroup" hidden>Цвет текста <input id="customTextColor" type="color" value="#000000"></label>
+<label for="textSize">Размер текста <span id="textSizeValue">52 px</span></label>
+<input id="textSize" type="range" min="18" max="80" step="2" value="52">
+<label for="textMotion">Анимация текста</label>
+<select id="textMotion"><option value="none">Без анимации</option><option value="left">Едет влево</option><option value="right">Едет вправо</option><option value="pulse">Пульсация</option><option value="fade">Плавное появление</option></select>
+<div id="textSpeedGroup" hidden><label for="textSpeed">Скорость анимации · <span id="textSpeedValue">16 с за цикл</span></label>
+<input id="textSpeed" type="range" min="2" max="40" step="0.5" value="16"></div>
 <label for="backgroundKind">Фон</label>
 <select id="backgroundKind"><option value="solid">Однотонный</option><option value="gradient">Градиент</option></select>
 <p id="colorALabel">Основной цвет</p><div id="colorA" class="swatches" role="group" aria-labelledby="colorALabel"></div><label class="customColor">Свой основной цвет <input id="customA" type="color"></label>
@@ -97,84 +230,351 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
 </div>
 <div id="mediaSettings" hidden>
 <label class="filePicker">Выбрать файл<input id="mediaFile" type="file"></label>
-<small id="fileNote" role="status"></small><div id="imagePresets"><p>Готовые картинки</p><div class="actions" id="presetButtons"></div></div>
+<small id="fileNote" role="status"></small>
 </div>
 <div id="durationGroup"><label for="duration">Время показа, с</label><input id="duration" type="number" min="1" max="60" step="1"></div>
 <div class="actions">
 <button id="moveUp">Выше</button><button id="moveDown">Ниже</button><button id="removeCard">Удалить</button>
-<button id="copyText">В поле отправки</button>
+<button id="saveTemplate" type="button">Сохранить в библиотеку</button>
 </div>
-</div></div><div class="library" id="library"><h2>Библиотека заготовок</h2><div class="libraryGrid" id="libraryGrid"></div></div><p id="studioNote" role="status"></p>
-<button id="saveCatalog" type="button">Сохранить текстовые карточки списка</button>
-<small>Цвета и медиа доступны в предпросмотре. Кнопка сохраняет текстовые карточки выбранного списка на заколке.</small>
+</div></div><div class="library" id="library"><h2>Библиотека заготовок</h2><button type="button" id="undoLibraryDelete" hidden>Вернуть заготовку</button><div class="libraryGrid" id="libraryGrid"></div></div><div class="publishBar"><p id="studioNote" role="status"></p>
+<div class="actions">
+<button id="showCard" type="button">Показать карточку на заколке</button>
+<button id="saveCatalog" type="button">Сохранить список</button>
+</div>
+</div></section>
+</div>
+<section class="wifiPage" id="wifiPage" aria-labelledby="wifiHeading" hidden>
+<h2 id="wifiHeading">Wi‑Fi и обновление</h2>
+<p>Чтобы открыть Wi‑Fi, трижды нажми кнопку питания: USER на левой заколке, BOOT на правой.</p>
+<form id="wifiForm">
+<fieldset class="networks" id="wifiNetworks">
+<legend>Сети 2,4 ГГц</legend>
+<div id="wifiChoices"></div>
+</fieldset>
+<div class="actions"><button type="button" id="wifiScan">Обновить список</button></div>
+<div id="wifiPasswordBox" hidden>
+<label for="wifiPassword">Пароль Wi‑Fi</label>
+<input id="wifiPassword" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+</div>
+<button type="submit" id="wifiConnect" disabled>Подключиться</button>
+</form>
+<p id="wifiStatus" role="status" aria-live="polite"></p>
+<button type="button" id="wifiDisconnect" hidden disabled>Выключить интернет</button>
+<hr>
+<h3>Прошивка</h3>
+<p>Заколка проверит версию и скачает прошивку по HTTPS. Файл на iPhone скачивать не нужно.</p>
+<button type="button" id="wifiUpdate" disabled>Обновить прошивку</button>
+<p id="otaStatus" role="status" aria-live="polite"></p>
+<progress id="otaProgress" max="100" aria-label="Скачивание прошивки" hidden></progress>
 </section>
 </main>
+<script src="gif-decoder.js"></script>
+<script src="mpeg-preview.js"></script>
 <script>
 const byId = id => document.getElementById(id);
-const field = byId('statusText');
-const save = byId('save');
 const refresh = byId('refresh');
-const result = byId('result');
-let loaded = false;
-let edited = false;
 
-function previewText() {
-  byId('textPreview').textContent = field.value || 'Пустой экран';
-}
-
-function showState(state) {
-  if (typeof state.statusText !== 'string' || !['normal', 'moods'].includes(state.mode)) {
-    throw new Error('Получен некорректный ответ платы');
+function showMemory(state) {
+  function update(id, memory) {
+    const meter = byId(id + 'Meter');
+    const known = Number.isFinite(memory?.totalBytes) && memory.totalBytes > 0 &&
+      Number.isFinite(memory.usedBytes) && memory.usedBytes >= 0;
+    meter.hidden = !known;
+    if (known) meter.value = Math.min(100, Math.round(100 * memory.usedBytes / memory.totalBytes));
+    byId(id + 'Text').textContent = known ? meter.value + '%' : '—';
   }
-  byId('deviceMode').textContent = state.mode === 'moods' ? 'На заколке открыты «Настроения»' : 'На заколке открыт обычный режим';
+  update('storage', state?.storage);
+  update('ram', state?.ram);
 }
 
-async function request(path, options) {
+async function request(path, options, timeoutMs = 6000) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(path, { ...options, cache: 'no-store', signal: controller.signal });
-    if (!response.ok) throw new Error('Ошибка запроса (HTTP ' + response.status + ')');
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      if (body.error === 'media_storage_full') throw new Error('В памяти заколки не хватает места для этого файла.');
+      if (body.error === 'storage_write_failed') throw new Error('Заколка не смогла записать настройки в память.');
+      if (body.error === 'battery_log_active') throw new Error('Сначала останови запись двойным нажатием USER.');
+      if (body.error === 'charge_test_active') throw new Error('Сначала заверши тест заряда.');
+      throw new Error('Ошибка запроса (HTTP ' + response.status + ')');
+    }
     return await response.json();
   } finally {
     clearTimeout(timeout);
   }
 }
 
-async function update(saving) {
-  save.disabled = refresh.disabled = true;
-  field.disabled = true;
-  result.textContent = saving ? 'Сохраняем…' : 'Читаем состояние заколки…';
-  try {
-    if (saving && new TextEncoder().encode(field.value).length > 120) throw new Error('Максимум 120 байт UTF-8.');
-    const state = saving
-      ? await request('/api/status', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ statusText: field.value })
-        })
-      : await request('/api/state');
-    showState(state);
-    if (saving || !edited) field.value = state.statusText;
-    if (saving) edited = false;
-    loaded = true;
-    previewText();
-    result.textContent = saving ? 'Текст сохранён на заколке.' : 'Состояние заколки обновлено.';
-  } catch (error) {
-    result.textContent = (saving ? 'Сохранение не подтверждено. ' : 'Не удалось прочитать состояние. ') +
-      (error.name === 'AbortError' ? 'Плата не ответила вовремя.' : error.message);
-  } finally {
-    refresh.disabled = false;
-    save.disabled = field.disabled = !loaded;
+function showBatteryLogs(state) {
+  byId('batteryLog').hidden = state.batteryLog === false;
+  byId('chargeLog').hidden = !state.chargeLog;
+  document.querySelector('[data-delete-log="charge"]').hidden = !state.chargeLog;
+  byId('previousBatteryLog').hidden = !state.previousBatteryLog;
+  byId('batteryLogV2').hidden = !state.batteryLogV2;
+  const calibration = byId('batteryCalibration');
+  calibration.hidden = !Number.isInteger(state.batteryTopMv);
+  if (!calibration.hidden) {
+    const reference = state.batteryTopMv ? 'Верхняя точка около ' + state.batteryTopMv + ' мВ.' : 'Верхняя точка пока не обучена.';
+    const progress = state.batteryTopSamples ? ' Близких замеров ' + state.batteryTopSamples + ' из 3.' : '';
+    calibration.textContent = reference + progress;
   }
+  byId('resetBatteryCalibration').hidden = !(state.batteryTopMv || state.batteryTopSamples);
 }
 
-field.addEventListener('input', () => { edited = true; previewText(); });
-refresh.addEventListener('click', () => update(false));
-byId('statusForm').addEventListener('submit', event => {
-  event.preventDefault();
-  if (!save.disabled) update(true);
+async function updateStorage() {
+  if (location.protocol === 'file:') return;
+  refresh.disabled = true;
+  try {
+    const state = await request('/api/state');
+    showMemory(state);
+    showBatteryLogs(state);
+    if (Number.isInteger(state.brightness)) displayBrightness(state.brightness);
+  } catch {
+    showMemory(null);
+  } finally {
+    refresh.disabled = false;
+  }
+}
+refresh.addEventListener('click', updateStorage);
+byId('batteryLogs').addEventListener('toggle', event => {
+  if (event.currentTarget.open) updateStorage();
 });
+byId('resetBatteryCalibration').onclick = async event => {
+  if (!confirm('Сбросить верхнюю точку и начать автообучение заново?')) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    showBatteryLogs(await request('/api/battery-calibration', { method: 'DELETE' }));
+    byId('batteryLogNote').textContent = 'Автообучение началось заново.';
+  } catch (error) {
+    byId('batteryLogNote').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+function latestChargeTest(csv) {
+  const runs = new Map();
+  const lines = csv.trim().split(/\r?\n/);
+  const columns = lines.shift().split(',');
+  const [runColumn, timeColumn, eventColumn, mvColumn, qualityColumn] =
+    ['run', 'elapsed_s', 'event', 'millivolts', 'quality'].map(key => columns.indexOf(key));
+  if ([runColumn, timeColumn, eventColumn, mvColumn, qualityColumn].includes(-1)) return;
+  let result;
+  for (const line of lines) {
+    const parts = line.split(',');
+    const id = parts[runColumn];
+    const mv = Number(parts[mvColumn]);
+    const time = Number(parts[timeColumn]);
+    const valid = parts[qualityColumn] === 'in_range' && mv >= 3000 && mv <= 4300;
+    switch (parts[eventColumn]) {
+      case 'charge_start':
+        if (valid) runs.set(id, { startMv: mv });
+        break;
+      case 'charge_end': {
+        const run = runs.get(id);
+        if (run && Number.isInteger(time) && time > 0) run.seconds = time;
+        break;
+      }
+      case 'charge_after': {
+        const run = runs.get(id);
+        if (valid && run?.seconds && time >= run.seconds) result = { ...run, endMv: mv };
+        runs.delete(id);
+        break;
+      }
+      case 'charge_abort':
+        runs.delete(id);
+        break;
+    }
+  }
+  return result;
+}
+
+byId('readChargeTest').onclick = async event => {
+  const button = event.currentTarget;
+  const note = byId('batteryLogNote');
+  button.disabled = true;
+  try {
+    let charge;
+    for (const path of ['/api/charge-log.csv', '/api/battery-log.csv']) {
+      const response = await fetch(path, { cache: 'no-store' });
+      if (!response.ok && response.status !== 404) throw new Error();
+      if (response.ok) charge = latestChargeTest(await response.text());
+      if (charge) break;
+    }
+    if (!charge) {
+      note.textContent = 'В журнале пока нет завершённого теста заряда.';
+      return;
+    }
+    const minutes = Math.floor(charge.seconds / 60);
+    const seconds = charge.seconds % 60;
+    const rate = Math.round((charge.endMv - charge.startMv) * 3600 / charge.seconds);
+    note.textContent = `${minutes} мин ${seconds} с · ${charge.startMv} → ${charge.endMv} мВ · ${rate} мВ/ч.`;
+  } catch {
+    note.textContent = 'Журнал недоступен. Проверь подключение к заколке.';
+  } finally {
+    button.disabled = false;
+  }
+};
+
+byId('downloadBatteryLog').onclick = async event => {
+  const button = event.currentTarget;
+  const note = byId('batteryLogNote');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/battery-log.csv', { cache: 'no-store' });
+    if (response.status === 404) {
+      note.textContent = 'Записей пока нет. Дважды нажми USER.';
+      return;
+    }
+    if (!response.ok) throw new Error();
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'hairclip-battery.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    note.textContent = '';
+  } catch {
+    note.textContent = 'Журнал недоступен. Проверь подключение к заколке.';
+  } finally {
+    button.disabled = false;
+  }
+};
+for (const button of byId('batteryLogs').querySelectorAll('[data-delete-log]')) {
+  button.onclick = async () => {
+    if (!confirm(button.getAttribute('aria-label') + ' с заколки?')) return;
+    const note = byId('batteryLogNote');
+    const version = button.dataset.deleteLog;
+    button.disabled = true;
+    try {
+      const path = version === 'charge' ? '/api/charge-log.csv'
+        : '/api/battery-log.csv' + (version ? '?previous=' + version : '');
+      const state = await request(path, { method: 'DELETE' });
+      showMemory(state);
+      showBatteryLogs(state);
+      note.textContent = 'Журнал удалён с заколки.';
+    } catch (error) {
+      note.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+const deviceCardsPanel = byId('deviceCards');
+deviceCardsPanel.parentElement.addEventListener('toggle', updateDeviceCards);
+
+async function updateDeviceCards() {
+  if (!deviceCardsPanel.parentElement.open) return;
+  try {
+    const result = await request('/api/device-cards');
+    const slots = { active: 'Сейчас на экране', normal: 'Последняя в обычном режиме',
+      moods: 'Последняя в настроениях', 'pin-normal': 'Закреплена в обычном режиме',
+      'pin-moods': 'Закреплена в настроениях' };
+    const bytes = size => Number.isFinite(size)
+      ? ' · ' + new Intl.NumberFormat('ru', { maximumFractionDigits: 1 }).format(size / 1024) + ' КиБ' : '';
+    const rows = document.createElement('ul');
+    function append(list, caption, preview, card) {
+      const row = document.createElement('li');
+      if (preview) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.loading = 'lazy';
+        image.src = preview;
+        row.append(image);
+      }
+      const label = document.createElement('span');
+      label.textContent = caption;
+      row.append(label);
+      if (card?.revision || card?.deleteMedia) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Удалить';
+        remove.setAttribute('aria-label', 'Удалить: ' + caption);
+        remove.onclick = async () => {
+          const message = card.deleteMedia ? 'Удалить файл и все карточки на заколке, которые его используют?'
+            : 'Удалить с заколки?';
+          if (!window.confirm(message + '\n' + caption)) return;
+          const note = byId('deviceCardsNote');
+          remove.disabled = true;
+          try {
+            const state = await request(card.deleteMedia ? '/api/device-media' : '/api/device-cards', { method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(card.deleteMedia ? { media: card.deleteMedia }
+                : { slot: card.slot, revision: card.revision }) });
+            if (card.deleteMedia) {
+              stop();
+              for (const name of ['screen', 'mood']) {
+                lanes[name] = lanes[name].filter(item => item.savedMedia !== card.deleteMedia);
+                if (!lanes[name].length) lanes[name].push(makeCard(''));
+                selected[name] = Math.max(0, Math.min(selected[name], lanes[name].length - 1));
+              }
+              render();
+              await loadLibrary();
+            }
+            showMemory(state);
+            note.textContent = card.deleteMedia ? 'Файл удалён с заколки.' : 'Карточка удалена.';
+          } catch (error) {
+            note.textContent = 'Не удалось подтвердить удаление. ' + error.message;
+          } finally {
+            note.hidden = false;
+            remove.disabled = false;
+            updateDeviceCards();
+          }
+        };
+        row.append(remove);
+      }
+      list.append(row);
+    }
+    const preview = id => '/api/media/preview?id=' + encodeURIComponent(id);
+    for (const card of result.cards) {
+      const pin = pinterestTemplates.find(item => item.source.split('/').at(-2) === card.preset);
+      const name = card.name || card.text || pin?.name || 'Медиа';
+      append(rows, slots[card.slot] + ' — ' + name + bytes(card.bytes),
+        card.media ? preview(card.media) : pin?.poster, card);
+    }
+    const files = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = 'Медиафайлы (' + result.files.length + (result.moreFiles ? '+' : '') + ')';
+    const fileRows = document.createElement('ul');
+    for (const file of result.files) {
+      const named = [...result.cards, ...lanes.screen, ...lanes.mood].find(
+        card => (card.media || card.savedMedia) === file.id && (card.name || card.text));
+      append(fileRows, (named?.name || named?.text || 'Файл ' + file.id.slice(0, 8)) + bytes(file.bytes),
+        preview(file.id), { deleteMedia: file.id });
+    }
+    files.append(title, fileRows);
+    deviceCardsPanel.replaceChildren(rows, files);
+  } catch {
+    deviceCardsPanel.textContent = 'Не удалось прочитать список с заколки.';
+  }
+}
+const brightnessInput = byId('brightness');
+let confirmedBrightness;
+function displayBrightness(level) {
+  confirmedBrightness = level;
+  brightnessInput.value = level;
+  brightnessInput.disabled = false;
+  byId('brightnessValue').textContent = Math.round(level * 100 / 16) + '%';
+}
+brightnessInput.oninput = () => {
+  byId('brightnessValue').textContent = Math.round(brightnessInput.value * 100 / 16) + '%';
+};
+brightnessInput.onchange = async () => {
+  brightnessInput.disabled = true;
+  try {
+    const result = await request('/api/brightness', { method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ brightness: Number(brightnessInput.value) }) });
+    displayBrightness(result.brightness);
+  } catch {
+    displayBrightness(confirmedBrightness);
+    byId('loadNote').textContent = 'Не удалось подтвердить яркость. Обнови показания.';
+  }
+};
 
 const palette = [
   ['Лаванда', '#ded2fa'], ['Мята', '#ceefd9'], ['Персик', '#ffdcc6'],
@@ -184,8 +584,11 @@ function makeCard(text, color = 0) {
   return { kind: 'text', text, color, second: 4, background: 'solid', duration: 4 };
 }
 const lanes = {
-  screen: [makeCard('Всё ок', 3), { ...makeCard('Ночное небо'), kind: 'animation', sample: true }, { ...makeCard('Кот под луной'), kind: 'image', scene: 'cat' }],
-  mood: [makeCard('Устала'), makeCard('Мне весело', 2), makeCard('Думаю', 3)]
+  screen: [makeCard('❤️', 3)],
+  mood: [
+    makeCard('Hungry 🍜', 2), makeCard('Sad ☁️', 4),
+    makeCard('Happy', 5), makeCard('Introvert', 0), makeCard('Extrovert', 3)
+  ]
 };
 const selected = { screen: 0, mood: 0 };
 let lane = 'screen';
@@ -195,6 +598,12 @@ const current = () => cards()[selected[lane]];
 const stage = byId('stage');
 const kind = byId('cardKind');
 const cardText = byId('cardText');
+const autoTextColor = byId('autoTextColor');
+const customTextColor = byId('customTextColor');
+const textSize = byId('textSize');
+const textSizeValue = byId('textSizeValue');
+const textMotion = byId('textMotion');
+const textSpeed = byId('textSpeed');
 const background = byId('backgroundKind');
 const colorControls = [['colorA', 'customA', 'color'], ['colorB', 'customB', 'second']];
 
@@ -238,17 +647,51 @@ function textColor(first, second) {
   const white = 1.05 / (Math.max(...edges) + .05);
   return { ink: black >= white ? '#000' : '#fff', outline: Math.max(black, white) < 4.5 };
 }
-const scenes = { cat: 'Кот под луной', sunset: 'Розовый закат', arcade: 'Ретро-монитор' };
+const loops = {
+  sleepy: 'Сонный кот', tea: 'Пар над чашкой'
+};
 
-function sceneCanvas(scene) {
+function loopCanvas(loop, phase) {
+  const canvas = sceneCanvas(loop);
+  const ctx = canvas.getContext('2d');
+  const rect = (color, x, y, w = 1, h = 1) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  if (loop === 'sleepy') {
+    for (let dot = 0; dot <= phase; dot++) rect('#ffe1a2', 19 + dot * 2, 8 - dot * 2);
+  } else if (loop === 'clouds') {
+    rect('#ffd2d2', 7 + phase * 2, 3, 10);
+    rect('#fbe0d3', 11 + phase * 2, 2, 4);
+  } else {
+    rect('#67445c', 0, 0, 32, 16);
+    rect('#a96f76', 0, 12, 32, 4);
+    rect('#f9b19b', 10, 8, 11, 5);
+    rect('#e4917f', 21, 9, 3, 3);
+    rect('#fff0cb', 9, 13, 14);
+    rect('#ffe0d3', 14 + phase % 2, 5 - phase, 3);
+    rect('#ffe0d3', 16 - phase % 2, 6 - phase, 2);
+  }
+  return canvas;
+}
+
+function loopPreview(loop) {
+  const element = document.createElement('div');
+  element.className = 'pixelLoop';
+  element.setAttribute('role', 'img');
+  element.setAttribute('aria-label', loops[loop]);
+  for (let phase = 0; phase < 4; phase++) {
+    const frame = loopCanvas(loop, phase);
+    frame.setAttribute('aria-hidden', 'true');
+    element.append(frame);
+  }
+  return element;
+}
+
+function sceneCanvas(loop) {
   const canvas = document.createElement('canvas');
   canvas.width = 32;
   canvas.height = 16;
-  canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', scenes[scene]);
   const ctx = canvas.getContext('2d');
   const rect = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
-  if (scene === 'cat') {
+  if (loop === 'sleepy') {
     rect('#2a224b', 0, 0, 32, 16);
     rect('#4b3774', 0, 12, 32, 4);
     rect('#ffe1a2', 23, 2, 4, 5);
@@ -260,7 +703,7 @@ function sceneCanvas(scene) {
     rect('#e0b9ec', 18, 11, 5, 1);
     rect('#4b3774', 11, 10, 2, 1);
     rect('#4b3774', 15, 10, 2, 1);
-  } else if (scene === 'sunset') {
+  } else if (loop === 'clouds') {
     ['#544271','#825687','#be7197','#e897aa','#ffc5ae'].forEach((color, i) => rect(color, 0, i * 3, 32, 3));
     rect('#ffe8b5', 20, 5, 6, 6);
     rect('#f7b4c4', 2, 5, 9, 1);
@@ -269,66 +712,151 @@ function sceneCanvas(scene) {
       rect('#453557', x, y, w, 16 - y);
       rect('#ffd199', x + 1, y + 2, 1, 1);
     });
-  } else {
-    rect('#33274d', 0, 0, 32, 16);
-    rect('#dda9c6', 6, 2, 20, 11);
-    rect('#51395d', 8, 3, 15, 8);
-    rect('#b6eedc', 9, 4, 13, 6);
-    rect('#e25886', 12, 5, 2, 2);
-    rect('#e25886', 16, 5, 2, 2);
-    rect('#e25886', 12, 6, 6, 1);
-    rect('#e25886', 13, 7, 4, 1);
-    rect('#e25886', 14, 8, 2, 1);
-    rect('#a97baf', 11, 13, 10, 2);
   }
   return canvas;
 }
 
-for (const [scene, title] of Object.entries(scenes)) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = title;
-  button.onclick = () => {
-    stop();
-    release(current());
-    current().scene = scene;
-    current().name = title;
-    render();
+let stopSavedPreview;
+function playSavedPreview(id) {
+  const image = document.createElement('img');
+  image.alt = 'Предпросмотр сохранённой анимации';
+  stage.replaceChildren(image);
+  const controller = new AbortController();
+  let url, timer;
+  stopSavedPreview = () => {
+    controller.abort();
+    clearTimeout(timer);
+    image.onload = null;
+    if (url) URL.revokeObjectURL(url);
   };
-  byId('presetButtons').append(button);
+  (async () => {
+    const response = await fetch('/api/media/file?id=' + encodeURIComponent(id), { signal: controller.signal });
+    if (!response.ok) throw new Error();
+    let file = await response.blob();
+    const prefix = new DataView(await file.slice(0, 4).arrayBuffer());
+    if (prefix.getUint32(0) === 0x44484231) {
+      const parts = ['DHC1'];
+      for (let at = 4; at < file.size;) {
+        const header = new DataView(await file.slice(at, at + 8).arrayBuffer());
+        const packed = header.getUint32(0, true), raw = header.getUint32(4, true);
+        const length = packed || raw;
+        if (!raw || raw > 65536 || length > raw || at + 8 + length > file.size) throw new Error();
+        const block = file.slice(at + 8, at + 8 + length);
+        const decoded = packed ? await new Response(block.stream().pipeThrough(new DecompressionStream('deflate'))).blob() : block;
+        if (decoded.size !== raw) throw new Error();
+        parts.push(decoded);
+        at += 8 + length;
+      }
+      file = new Blob(parts);
+    }
+    const bytes = new DataView(await file.arrayBuffer());
+    if (bytes.getUint32(0) !== 0x44484331) throw new Error();
+    let offset = 4;
+    function nextFrame() {
+      if (controller.signal.aborted) return;
+      if (url) URL.revokeObjectURL(url);
+      const length = bytes.getUint16(offset, true), delay = bytes.getUint16(offset + 2, true);
+      const start = offset + 4;
+      if (!length || start + length > bytes.byteLength) return;
+      url = URL.createObjectURL(file.slice(start, start + length, 'image/jpeg'));
+      offset = start + length === bytes.byteLength ? 4 : start + length;
+      image.onload = () => { timer = setTimeout(nextFrame, delay); };
+      image.src = url;
+    }
+    if (!controller.signal.aborted) nextFrame();
+  })().catch(() => {
+    if (!controller.signal.aborted) stage.textContent = 'Не удалось открыть анимацию';
+  });
 }
+
+function playPresetPreview(card) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'presetMovie';
+  canvas.setAttribute('aria-label', card.name || 'Анимация');
+  const controller = new AbortController();
+  let timer, paused = false, decoder;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.textContent = 'Пауза';
+  Object.assign(toggle.style, {position:'absolute', right:'4px', bottom:'4px', zIndex:1});
+  stage.replaceChildren(canvas, toggle);
+  function frame() {
+    if (controller.signal.aborted || paused || !decoder) return;
+    if (!decoder.decode()) {
+      decoder.seek(0);
+      if (!decoder.decode()) return;
+    }
+    timer = setTimeout(frame, 1000 / decoder.frameRate);
+  }
+  toggle.onclick = () => {
+    paused = !paused;
+    toggle.textContent = paused ? 'Продолжить' : 'Пауза';
+    clearTimeout(timer);
+    if (!paused) frame();
+  };
+  stopSavedPreview = () => { controller.abort(); clearTimeout(timer); decoder = null; };
+  (async () => {
+    const path = card.pinMedia.replace(/\.(mp4|gif)$/i, '.m1v');
+    const response = await fetch(path, {signal:controller.signal});
+    if (!response.ok) throw new Error();
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (controller.signal.aborted) return;
+    decoder = new JSMpeg.Decoder.MPEG1Video({videoBufferSize:bytes.length, decodeFirstFrame:false});
+    decoder.connect(new JSMpeg.Renderer.Canvas2D({canvas}));
+    decoder.write(0, bytes);
+    if (!decoder.hasSequenceHeader) throw new Error();
+    frame();
+  })().catch(() => { if (!controller.signal.aborted) stage.textContent = 'Не удалось открыть клип.'; });
+}
+
 function paint() {
+  if (stopSavedPreview) { stopSavedPreview(); stopSavedPreview = null; }
   const card = current();
   const firstColor = colorValue(card.color);
   const secondColor = colorValue(card.second);
   stage.style.background = card.background === 'gradient'
     ? 'linear-gradient(135deg,' + firstColor + ',' + secondColor + ')' : firstColor;
   const contrast = textColor(firstColor, card.background === 'gradient' ? secondColor : firstColor);
-  stage.style.color = contrast.ink;
-  stage.style.textShadow = card.kind === 'text' && contrast.outline
+  stage.style.color = card.ink || contrast.ink;
+  stage.style.textShadow = card.kind === 'text' && !card.ink && contrast.outline
     ? (contrast.ink === '#000' ? '#fff' : '#000') + ' 0 0 3px' : '';
   stage.textContent = card.text || 'Пустая карточка';
-  if (card.kind === 'text') return;
+  if (card.kind === 'text') {
+    const text = document.createElement('span');
+    text.className = 'stageText';
+    text.textContent = card.text || 'Пустая карточка';
+    text.dataset.motion = card.motion || 'right';
+    text.style.setProperty('--text-size', (card.size || 52) + 'px');
+    text.style.setProperty('--period', (card.speed || 16) + 's');
+    stage.replaceChildren(text);
+    return;
+  }
   stage.style.background = '#29203c';
   stage.style.color = '#fff0e8';
-  if (card.url) {
+  if (card.kind === 'animation' && card.pinMedia && !card.url && /\.(mp4|gif)$/i.test(card.pinMedia) && location.protocol !== 'file:') {
+    playPresetPreview(card);
+    return;
+  }
+  if (card.kind === 'animation' && card.savedMedia && !card.url && !card.pinMedia && !card.mediaData && !card.loop) {
+    playSavedPreview(card.savedMedia);
+    return;
+  }
+  if (card.url || card.pinMedia || card.mediaData || card.savedMedia || card.legacy?.jpeg) {
     const element = document.createElement(card.video ? 'video' : 'img');
     if (card.video) {
       element.playsInline = element.muted = element.loop = element.autoplay = true;
       element.controls = true;
+      if (card.poster) element.poster = card.poster;
     } else element.alt = card.name;
     element.addEventListener('error', () => {
       if (stage.contains(element)) stage.textContent = 'Не удалось открыть файл';
     });
-    element.src = card.url;
+    element.src = card.url || card.pinMedia || card.mediaData ||
+      (card.legacy?.jpeg ? 'data:image/jpeg;base64,' + card.legacy.jpeg : '') ||
+      '/api/media/preview?id=' + encodeURIComponent(card.savedMedia);
     stage.replaceChildren(element);
-  } else if (card.scene) {
-    stage.replaceChildren(sceneCanvas(card.scene));
-  } else if (card.sample) {
-    const stars = document.createElement('span');
-    stars.className = 'sprite';
-    stars.textContent = '✦  ☾  ✧';
-    stage.replaceChildren(stars);
+  } else if (card.loop) {
+    stage.replaceChildren(loopPreview(card.loop));
   } else stage.textContent = 'Выбери файл';
 }
 function drawList() {
@@ -336,7 +864,7 @@ function drawList() {
     const row = document.createElement('li');
     const button = document.createElement('button');
     button.textContent = card.kind === 'text' ? card.text || 'Пустой текст'
-      : card.name || scenes[card.scene] || (card.sample ? 'Ночное небо' : card.kind === 'image' ? 'Картинка' : 'Анимация');
+      : card.name || (card.kind === 'image' ? 'Картинка' : 'Анимация');
     button.setAttribute('aria-current', index === selected[lane]);
     button.addEventListener('click', () => {
       stop();
@@ -352,18 +880,25 @@ function render() {
   kind.value = card.kind;
   kind.disabled = lane === 'mood';
   cardText.value = card.text;
+  autoTextColor.checked = !card.ink;
+  customTextColor.value = card.ink || '#000000';
+  byId('textColorGroup').hidden = autoTextColor.checked;
+  textSize.value = card.size || 52;
+  textSizeValue.textContent = textSize.value + ' px';
+  textMotion.value = card.motion || 'right';
+  textSpeed.value = card.speed || 16;
+  showTextSpeed();
+  byId('textSpeedGroup').hidden = textMotion.value === 'none';
   background.value = card.background;
   showColors();
   duration.value = card.duration;
   mediaFile.value = '';
   mediaFile.accept = card.kind === 'image' ? 'image/*,.heic,.heif' : 'image/gif,video/*,.gif,.mp4,.mov,.webm';
-  byId('imagePresets').hidden = card.kind !== 'image';
-  byId('fileNote').textContent = card.name || scenes[card.scene] || '';
+  byId('fileNote').textContent = card.name || '';
   byId('textSettings').hidden = card.kind !== 'text';
   byId('mediaSettings').hidden = card.kind === 'text';
   byId('colorBGroup').hidden = card.background !== 'gradient';
   byId('durationGroup').hidden = byId('playCards').hidden = lane === 'mood';
-  byId('copyText').hidden = card.kind !== 'text';
   byId('library').hidden = lane !== 'screen';
   byId('activeHeading').textContent = lane === 'screen' ? 'Активная лента' : 'Список настроений';
   byId('removeCard').disabled = cards().length < 2;
@@ -416,11 +951,20 @@ function move(offset) {
 byId('moveUp').onclick = () => move(-1);
 byId('moveDown').onclick = () => move(1);
 function release(card) {
+  delete card.savedMedia;
+  delete card.savedSignature;
+  delete card.legacy;
   if (card.url) URL.revokeObjectURL(card.url);
   delete card.url;
+  delete card.mediaData;
+  delete card.file;
   delete card.name;
   delete card.video;
-  delete card.scene;
+  delete card.loop;
+  delete card.pinMedia;
+  delete card.mediaType;
+  delete card.poster;
+  delete card.source;
 }
 byId('removeCard').onclick = () => {
   stop();
@@ -431,11 +975,43 @@ byId('removeCard').onclick = () => {
 kind.onchange = () => {
   stop();
   release(current());
-  current().sample = false;
   current().kind = kind.value;
   render();
 };
 cardText.oninput = () => { stop(); current().text = cardText.value; drawList(); paint(); };
+autoTextColor.onchange = () => {
+  const card = current();
+  card.ink = autoTextColor.checked ? undefined : customTextColor.value;
+  byId('textColorGroup').hidden = autoTextColor.checked;
+  paint();
+};
+customTextColor.oninput = () => {
+  current().ink = customTextColor.value;
+  paint();
+};
+textSize.oninput = () => {
+  stop();
+  current().size = Number(textSize.value);
+  textSizeValue.textContent = textSize.value + ' px';
+  paint();
+};
+textMotion.onchange = () => {
+  stop();
+  current().motion = textMotion.value;
+  byId('textSpeedGroup').hidden = textMotion.value === 'none';
+  paint();
+};
+function showTextSpeed() {
+  byId('textSpeedValue').textContent = textSpeed.value.replace('.', ',') + ' с за цикл';
+}
+textSpeed.oninput = () => {
+  showTextSpeed();
+};
+textSpeed.onchange = () => {
+  stop();
+  current().speed = Number(textSpeed.value);
+  paint();
+};
 background.onchange = () => {
   current().background = background.value;
   byId('colorBGroup').hidden = background.value !== 'gradient';
@@ -462,54 +1038,138 @@ mediaFile.onchange = () => {
   stop();
   release(card);
   card.url = URL.createObjectURL(file);
-  card.sample = false;
+  card.file = file;
   card.name = file.name;
   card.video = video;
   render();
 };
-byId('copyText').onclick = () => {
-  if (field.disabled) {
-    field.closest('details').open = true;
-    byId('studioNote').textContent = 'Сначала подключись к заколке и обнови связь.';
-    return;
+const pinterestTemplates = [
+  {
+    "source": "https://ru.pinterest.com/pin/769411917642711333/",
+    "kind": "image",
+    "video": false,
+    "pinMedia": "media/pin-769411917642711333.jpg",
+    "name": "Розовый бант"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/1000713979717528664/",
+    "kind": "image",
+    "video": false,
+    "pinMedia": "media/pin-1000713979717528664.jpg",
+    "name": "Wallpaper for laptop pink"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/489836896988530269/",
+    "kind": "animation", "video": true,
+    "poster": "media/pin-489836896988530269.jpg",
+    "pinMedia": "media/pin-489836896988530269.mp4",
+    "name": "Sailor Moon lo-fi"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/852869248191729783/",
+    "kind": "animation", "video": true,
+    "poster": "media/pin-852869248191729783.jpg",
+    "pinMedia": "media/pin-852869248191729783.mp4",
+    "name": "Pink × butterfly"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/1136173812271717257/",
+    "kind": "animation",
+    "video": false,
+    "pinMedia": "media/pin-1136173812271717257.gif",
+    "name": "Fly Me to the Moon",
+    "poster": "media/pin-1136173812271717257.jpg"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/1003739835729474024/",
+    "kind": "animation",
+    "mediaType": "gif",
+    "video": true,
+    "pinMedia": "media/pin-1003739835729474024.mp4",
+    "name": "I Love You TV",
+    "poster": "media/pin-1003739835729474024.jpg"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/454511787391944150/",
+    "kind": "animation",
+    "video": false,
+    "pinMedia": "media/pin-454511787391944150.gif",
+    "name": "Кот на пиксельной кухне",
+    "poster": "media/pin-454511787391944150.jpg"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/859202435182616806/",
+    "kind": "animation", "video": true,
+    "poster": "media/pin-859202435182616806.jpg",
+    "pinMedia": "media/pin-859202435182616806.mp4",
+    "name": "Фиолетовый фон"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/741264419941128900/",
+    "kind": "image",
+    "video": false,
+    "pinMedia": "media/pin-741264419941128900.jpg",
+    "name": "Розовые облака над городом"
   }
-  field.value = current().text;
-  edited = true;
-  previewText();
-  byId('studioNote').textContent = 'Текст в поле отправки. Нажми «Отправить текст».';
-  field.closest('details').open = true;
-  field.focus();
-};
-const templates = [
-  ...Object.entries(scenes).map(([scene, name]) => ({ ...makeCard(name), kind: 'image', scene, name })),
-  { ...makeCard('Ночное небо'), kind: 'animation', sample: true },
-  { ...makeCard('Ща приду', 3), background: 'gradient', second: 0 },
-  makeCard('Чай пью', 1),
-  { ...makeCard('В наушниках', 0), background: 'gradient', second: 4 },
-  makeCard('Хочу спать', 5),
-  { ...makeCard('Гуляю', 2), background: 'gradient', second: 3 }
 ];
+const templates = [
+  ...pinterestTemplates.map(pin => ({ ...makeCard(pin.name), ...pin })),
+  ...Object.entries(loops).map(([loop, name]) => ({ ...makeCard(name), kind: 'animation', loop, name })),
+  ...lanes.mood.map(card => ({ ...card }))
+];
+const deletedTemplateKey = 'hairclip.hiddenTemplates';
+let hiddenTemplates = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem(deletedTemplateKey) || '[]');
+  if (Array.isArray(saved)) hiddenTemplates = new Set(saved);
+} catch {}
+function saveHiddenTemplates() {
+  try { localStorage.setItem(deletedTemplateKey, JSON.stringify([...hiddenTemplates])); }
+  catch {}
+}
+const undoDelete = byId('undoLibraryDelete');
+let lastDeleted;
+undoDelete.onclick = () => {
+  if (!lastDeleted) return;
+  const { id, tile, add, title } = lastDeleted;
+  hiddenTemplates.delete(id);
+  saveHiddenTemplates();
+  tile.hidden = false;
+  lastDeleted = undefined;
+  undoDelete.hidden = true;
+  byId('studioNote').textContent = 'Заготовка возвращена: ' + title;
+  add.focus();
+};
 
-for (const template of templates) {
+function addTemplateTile(template) {
   const tile = document.createElement('article');
   tile.className = 'libraryCard';
   const thumb = document.createElement('div');
   thumb.className = 'libraryThumb';
   thumb.setAttribute('aria-hidden', 'true');
-  if (template.scene) thumb.append(sceneCanvas(template.scene));
-  else if (template.sample) {
-    thumb.style.background = '#29203c';
-    thumb.style.color = '#fff0e8';
-    thumb.textContent = '✦  ☾  ✧';
+  if (template.loop) thumb.append(loopCanvas(template.loop, 2));
+  else if (template.poster || template.savedMedia || ((template.pinMedia || template.mediaData) && !template.video)) {
+    const image = document.createElement('img');
+    image.src = template.poster || template.pinMedia || template.mediaData || '/api/media/preview?id=' + encodeURIComponent(template.savedMedia);
+    image.alt = '';
+    thumb.append(image);
   } else {
     const first = colorValue(template.color);
     const second = colorValue(template.second);
     thumb.style.background = template.background === 'gradient'
       ? 'linear-gradient(135deg,' + first + ',' + second + ')' : first;
-    thumb.textContent = template.text;
+    thumb.style.color = template.ink || textColor(first, template.background === 'gradient' ? second : first).ink;
+    thumb.textContent = template.video ? '▶' : template.text;
   }
   const title = document.createElement('strong');
-  title.textContent = template.text;
+  title.textContent = template.name || template.text;
+  const type = document.createElement('small');
+  type.textContent = template.kind === 'text' ? 'Текст'
+    : template.kind === 'image' ? 'Картинка'
+    : template.video ? 'Видео' : template.loop ? 'Анимация' : 'GIF';
+  const metadata = document.createElement('div');
+  metadata.className = 'libraryMeta';
+  metadata.append(title, type);
   const add = document.createElement('button');
   add.type = 'button';
   add.textContent = 'В ленту';
@@ -520,11 +1180,127 @@ for (const template of templates) {
     render();
     byId('studioNote').textContent = 'Добавлено в ленту: ' + template.text;
   };
-  tile.append(thumb, title, add);
+  tile.append(thumb, metadata);
+  if (!template.source || template.pinMedia) tile.append(add);
+  const id = template.templateId || template.source || template.loop || template.text;
+  if (template.deviceEntry) {
+    tile.dataset.deviceEntry = template.deviceEntry.libraryKey;
+    const replace = document.createElement('button');
+    replace.textContent = 'Заменить';
+    replace.onclick = () => changeLibrary('PUT', template.deviceEntry);
+    const remove = document.createElement('button');
+    remove.textContent = 'Удалить';
+    remove.onclick = () => changeLibrary('DELETE', template.deviceEntry);
+    tile.append(replace, remove);
+    byId('libraryGrid').append(tile);
+    return;
+  }
+  tile.hidden = hiddenTemplates.has(id);
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = 'Удалить';
+  remove.setAttribute('aria-label', 'Удалить заготовку: ' + template.text);
+  remove.onclick = () => {
+    hiddenTemplates.add(id);
+    saveHiddenTemplates();
+    tile.hidden = true;
+    lastDeleted = { id, tile, add, title: template.text };
+    undoDelete.hidden = false;
+    byId('studioNote').textContent = 'Заготовка удалена из библиотеки: ' + template.text;
+    undoDelete.focus();
+  };
+  tile.append(remove);
   byId('libraryGrid').append(tile);
 }
+
+const ownTemplateKey = 'hairclip.customTemplates';
+let ownTemplates = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(ownTemplateKey) || '[]');
+  if (Array.isArray(saved)) ownTemplates = saved;
+} catch {}
+const offlineLibrary = location.protocol === 'file:';
+if (offlineLibrary) [...ownTemplates, ...templates].forEach(addTemplateTile);
+
+async function loadLibrary() {
+  const entries = await request('/api/library');
+  if (!Array.isArray(entries)) throw new Error('Не удалось прочитать библиотеку.');
+  byId('libraryGrid').querySelectorAll('[data-device-entry]').forEach(tile => tile.remove());
+  for (const entry of entries) {
+    const settings = entry.studio || {};
+    const pin = pinterestTemplates.find(t => t.source.split('/').at(-2) === settings.pin);
+    const card = { ...makeCard(entry.statusText || ''), ...pin, ...settings, deviceEntry: entry };
+    if (entry.media) {
+      card.savedMedia = entry.media;
+      card.savedSignature = textSignature(card);
+    }
+    addTemplateTile(card);
+  }
+}
+
+async function changeLibrary(method, existing) {
+  const note = byId('studioNote');
+  const selectedCard = current();
+  if (method === 'PUT' && !selectedCard) { note.textContent = 'Выбери карточку в ленте.'; return; }
+  const oldName = existing?.studio?.name || existing?.statusText || 'карточку';
+  if (existing && !confirm(method === 'DELETE' ? 'Удалить «' + oldName + '» из библиотеки этой заколки?' :
+      'Заменить «' + oldName + '» выбранной карточкой из ленты?')) return;
+  try {
+    const key = existing?.libraryKey || 'user-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    const body = { key, revision: existing?.revision || '' };
+    if (method === 'PUT') body.card = await uploadCard({...selectedCard});
+    await request('/api/library', {method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    await loadLibrary();
+    await updateStorage();
+    note.textContent = method === 'DELETE' ? 'Удалено из библиотеки. Файлы действующих карточек сохраняются.' : 'Библиотека заколки сохранена.';
+  } catch (err) {
+    note.textContent = err.message;
+    await loadLibrary().catch(() => {});
+  }
+}
+
+function readMediaData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+byId('saveTemplate').onclick = async () => {
+  if (!offlineLibrary) return changeLibrary('PUT');
+  const button = byId('saveTemplate');
+  const note = byId('studioNote');
+  const { file, url, ...template } = current();
+  if (template.kind === 'text' ? !template.text.trim() : !file && !template.mediaData && !template.pinMedia && !template.loop) {
+    note.textContent = template.kind === 'text' ? 'Сначала введи текст карточки.' : 'Сначала выбери медиафайл.';
+    return;
+  }
+  stop();
+  button.disabled = true;
+  try {
+    if (file) template.mediaData = await readMediaData(file);
+    if (template.kind !== 'text') template.text = template.name || template.text;
+    template.templateId = 'custom-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    ownTemplates.push(template);
+    let persisted = true;
+    try { localStorage.setItem(ownTemplateKey, JSON.stringify(ownTemplates)); }
+    catch { persisted = false; }
+    addTemplateTile(template);
+    if (persisted) {
+      note.textContent = 'Сохранено в библиотеку: ' + template.text;
+    } else {
+      ownTemplates.pop();
+      note.textContent = 'Заготовка доступна до закрытия страницы. Хранилище браузера недоступно или заполнено.';
+    }
+  } catch {
+    note.textContent = 'Не удалось прочитать файл карточки.';
+  } finally {
+    button.disabled = false;
+  }
+};
 render();
-previewText();
 let activitySentAt = 0;
 function recordActivity(event) {
   if (!event.isTrusted || Date.now() - activitySentAt < 15000) return;
@@ -534,40 +1310,676 @@ function recordActivity(event) {
 document.addEventListener('click', recordActivity);
 document.addEventListener('input', recordActivity);
 
-byId('saveCatalog').addEventListener('click', async () => {
-  const button = byId('saveCatalog');
-  const note = byId('studioNote');
-  const mode = lane === 'mood' ? 'moods' : 'normal';
-  const items = cards().filter(card => card.kind === 'text' && card.text.trim())
-    .map(card => ({ statusText: card.text }));
-  if (!items.length || items.length > 12 || items.some(item => new TextEncoder().encode(item.statusText).length > 120)) {
-    note.textContent = 'Добавь от 1 до 12 текстовых карточек. Максимум 120 байт UTF-8 на карточку.';
+function paintCardText(context, card, phase, motion, strip = false, backgroundOnly = false) {
+  context.save();
+  const first = colorValue(card.color);
+  const second = card.background === 'gradient' ? colorValue(card.second) : first;
+  const contrast = textColor(first, second);
+  if (first === second) {
+    context.fillStyle = first;
+  } else {
+    const gradient = context.createLinearGradient(37.5, -37.5, 282.5, 207.5);
+    gradient.addColorStop(0, first);
+    gradient.addColorStop(1, second);
+    context.fillStyle = gradient;
+  }
+  if (!strip) context.fillRect(0, 0, 320, 170);
+  if (backgroundOnly) { context.restore(); return; }
+  const text = card.text || 'Пустая карточка';
+  let size = Math.max(12, Math.min(96, Number(card.size) || 52));
+  let lines;
+  do {
+    context.font = '800 ' + size + 'px system-ui, sans-serif';
+    lines = text.split('\n').flatMap(line => {
+      const wrapped = [''];
+      for (const character of line) {
+        const last = wrapped.length - 1;
+        if (wrapped[last] && context.measureText(wrapped[last] + character).width > 304) {
+          wrapped.push(character);
+        } else wrapped[last] += character;
+      }
+      return wrapped;
+    });
+    if (lines.length * size * 1.05 <= 154 || size <= 12) break;
+    size -= 2;
+  } while (true);
+  context.fillStyle = card.ink || contrast.ink;
+  if (!card.ink && contrast.outline) {
+    context.shadowColor = contrast.ink === '#000' ? '#fff' : '#000';
+    context.shadowBlur = 3;
+  }
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  const lineHeight = size * 1.05;
+  if (motion === 'left' || motion === 'right') {
+    const width = context.measureText(text).width;
+    const step = motion === 'left' ? phase : 1 - phase;
+    context.textAlign = 'left';
+    context.fillText(text, strip ? 4 : 320 - (320 + width) * step, 85);
+    if (strip) {
+      context.restore();
+      return Math.ceil(width) + 8;
+    }
+  } else {
+    if (motion === 'pulse') {
+      const scale = 0.95 - 0.05 * Math.cos(phase * 2 * Math.PI);
+      context.translate(160, 85);
+      context.scale(scale, scale);
+      context.translate(-160, -85);
+    }
+    if (motion === 'fade') context.globalAlpha = 0.2 + 0.8 * Math.min(1, phase / 0.35, (1 - phase) / 0.3);
+    lines.forEach((line, index) => context.fillText(line, 160, 85 + (index - (lines.length - 1) / 2) * lineHeight, 304));
+  }
+  context.restore();
+}
+
+const MaxCardBytes = 3000000;
+const MaxCardFrames = 900;
+
+function mediaSource(card) {
+  const source = card.url || card.pinMedia || card.mediaData;
+  if (!source) throw new Error('Выбери файл для карточки.');
+  return source;
+}
+
+function waitForMedia(element, event, start) {
+  return new Promise((resolve, reject) => {
+    const finish = error => {
+      clearTimeout(timeout);
+      element.removeEventListener(event, success);
+      element.removeEventListener('error', failed);
+      if (error) reject(error);
+      else resolve();
+    };
+    const success = () => finish();
+    const failed = () => finish(new Error('Safari не смог прочитать медиафайл.'));
+    const timeout = setTimeout(failed, 10000);
+    element.addEventListener(event, success);
+    element.addEventListener('error', failed);
+    start();
+  });
+}
+
+// Group complete frames so the ESP can inflate one bounded block at a time.
+async function packAnimation(parts) {
+  const blocks = ['DHB1'];
+  let group = [], size = 0;
+  async function flush(first = false) {
+    const raw = new Blob(group);
+    const packed = first ? raw : await new Response(raw.stream()
+      .pipeThrough(new CompressionStream('deflate'))).blob();
+    const header = new DataView(new ArrayBuffer(8));
+    const smaller = packed.size < raw.size;
+    header.setUint32(0, smaller ? packed.size : 0, true);
+    header.setUint32(4, raw.size, true);
+    blocks.push(header, smaller ? packed : raw);
+    group = [];
+    size = 0;
+  }
+  for (let i = 1; i < parts.length; i += 2) {
+    const length = 4 + parts[i + 1].length;
+    if (size + length > 65536) await flush();
+    group.push(parts[i], parts[i + 1]);
+    size += length;
+    if (i === 1) await flush(true);
+  }
+  if (size) await flush();
+  return new Blob(blocks, {type: 'application/octet-stream'});
+}
+
+async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, fitFrames = false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 170;
+  const context = canvas.getContext('2d');
+  const parts = [new Uint8Array([68, 72, 67, 49])];
+  let total = 4;
+  let frames = 0;
+  let previousFrame;
+  let previousHeader;
+  const pack = tryPacking && typeof CompressionStream === 'function' &&
+    typeof DecompressionStream === 'function' && (card.kind === 'animation' || card.video ||
+    card.loop || (card.kind === 'text' && card.motion !== 'none'));
+  const frameBudget = pack && !fitFrames ? Math.min(MaxCardBytes * 4, Math.max(budget * 4, MaxCardBytes)) : budget;
+
+  function encodeJpeg(qualities, limit = 32000) {
+    for (const quality of qualities) {
+      const data = canvas.toDataURL('image/jpeg', quality);
+      const jpeg = data.startsWith('data:image/jpeg;') ? data.split(',')[1] : '';
+      if (!jpeg || jpeg.length > 4 * Math.ceil(limit / 3)) continue;
+      const bytes = Uint8Array.from(atob(jpeg), char => char.charCodeAt(0));
+      if (bytes.length <= limit) return bytes;
+    }
+    throw new Error('Кадр не помещается. Для анимации попробуй более короткий клип.');
+  }
+
+  function addFrame(delay, expectedFrames) {
+    if (++frames > MaxCardFrames) throw new Error('Анимация содержит больше 900 кадров.');
+    const remaining = Math.max(1, (expectedFrames || frames) - frames + 1);
+    const limit = Math.min(32000, Math.floor((frameBudget - total) / remaining) - 4);
+    const bytes = encodeJpeg([0.95, 0.91, 0.86, 0.80, 0.72, 0.62, 0.52], limit);
+    const duration = Math.max(20, Math.min(65535, Math.round(delay)));
+    if (previousFrame?.length === bytes.length && bytes.every((value, i) => value === previousFrame[i])) {
+      const combined = (previousHeader[2] | previousHeader[3] << 8) + duration;
+      if (combined <= 65535) {
+        previousHeader[2] = combined & 255;
+        previousHeader[3] = combined >> 8;
+        return;
+      }
+    }
+    if (total + 4 + bytes.length > frameBudget) {
+      throw new Error('Анимация не помещается в память заколки. Выбери более короткий файл.');
+    }
+    previousHeader = new Uint8Array([bytes.length & 255, bytes.length >> 8, duration & 255, duration >> 8]);
+    previousFrame = bytes;
+    parts.push(previousHeader, bytes);
+    total += 4 + bytes.length;
+  }
+
+  async function stillCard() {
+    const rgba = context.getImageData(0, 0, 320, 170).data;
+    const pixels = new Uint8Array(320 * 170 * 2);
+    for (let src = 0, dst = 0; src < rgba.length; src += 4, dst += 2) {
+      const color = (rgba[src] >> 3) << 11 | (rgba[src + 1] >> 2) << 5 | rgba[src + 2] >> 3;
+      pixels[dst] = color & 255;
+      pixels[dst + 1] = color >> 8;
+    }
+    const preview = encodeJpeg([0.65, 0.45, 0.25, 0.13]);
+    if (typeof CompressionStream === 'function') {
+      const compressed = await new Response(new Blob([pixels]).stream()
+        .pipeThrough(new CompressionStream('deflate'))).blob();
+      if (compressed.size + 4 < pixels.length && compressed.size + preview.length + 8 <= budget) {
+        const header = new DataView(new ArrayBuffer(4));
+        header.setUint32(0, compressed.size, true);
+        return new Blob(['DHZ1', header, compressed, preview], { type: 'application/octet-stream' });
+      }
+    }
+    if (pixels.length + preview.length + 4 > budget) {
+      addFrame(100, 1);
+      return new Blob(parts, { type: 'application/octet-stream' });
+    }
+    return new Blob(['DHR1', pixels, preview], { type: 'application/octet-stream' });
+  }
+
+  function paintMedia(source, width, height, smoothing = true) {
+    const scale = Math.max(320 / width, 170 / height);
+    context.fillStyle = '#29203c';
+    context.fillRect(0, 0, 320, 170);
+    context.imageSmoothingEnabled = smoothing;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, (320 - width * scale) / 2, (170 - height * scale) / 2,
+      width * scale, height * scale);
+  }
+
+  if (card.kind === 'text') {
+    const motion = card.motion || 'right';
+    if (motion === 'none') {
+      paintCardText(context, card, 0, motion);
+      return stillCard();
+    }
+    const period = Math.max(1, Math.min(30, Number(card.speed) || 16)) * 1000;
+    if (pack && (motion === 'left' || motion === 'right')) {
+      const strip = document.createElement('canvas');
+      const sc = strip.getContext('2d');
+      const width = paintCardText(sc, card, 0, motion, true);
+      if (width <= 4096) {
+        strip.width = width;
+        strip.height = 170;
+        paintCardText(sc, card, 0, motion, true);
+        const rgba = sc.getImageData(0, 0, width, 170).data;
+        const packed = await new Response(new Blob([rgba]).stream()
+          .pipeThrough(new CompressionStream('deflate'))).blob();
+        paintCardText(context, card, 0, motion, false, true);
+        // Sample the diagonal background along the top and right edge.
+        const bg = context.getImageData(0, 0, 320, 170).data;
+        const colors = new Uint8Array(489 * 3);
+        for (let i = 0; i < 489; i++) {
+          const x = Math.min(i, 319), y = i - x, at = (320 * y + x) * 4;
+          colors.set(bg.subarray(at, at + 3), i * 3);
+        }
+        paintCardText(context, card, 0.5, motion);
+        const preview = encodeJpeg([0.65, 0.45, 0.25]);
+        const header = new DataView(new ArrayBuffer(16));
+        [width, Math.round(period), motion === 'left' ? 0 : 1, packed.size].forEach((v,i) => header.setUint32(i*4,v,true));
+        const media = new Blob(['DHT1',header,colors,packed,preview], {type:'application/octet-stream'});
+        if (media.size <= budget) return media;
+      }
+    }
+    const count = Math.ceil(period / 40);
+    for (let frame = 0; frame < count; frame++) {
+      paintCardText(context, card, frame / count, motion);
+      addFrame(period / count, count);
+    }
+  } else if (card.loop) {
+    for (let phase = 0; phase < 4; phase++) {
+      const frame = loopCanvas(card.loop, phase);
+      paintMedia(frame, frame.width, frame.height, false);
+      addFrame(400);
+    }
+  } else if (card.video) {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    let localVideo;
+    try {
+      if (card.pinMedia) {
+        const response = await fetch(card.pinMedia);
+        if (!response.ok) throw new Error('Видео не загрузилось.');
+        localVideo = URL.createObjectURL(await response.blob());
+      }
+      await waitForMedia(video, 'loadeddata', () => { video.src = localVideo || mediaSource(card); });
+      if (!Number.isFinite(video.duration) || video.duration <= 0 || video.duration > 30) {
+        throw new Error('Выбери видео длиной до 30 секунд.');
+      }
+      // Sample the clip at the chosen quality before budgeting its frame count.
+      let largest = 0;
+      for (const fraction of [0, 0.25, 0.5, 0.75]) {
+        if (fraction) await waitForMedia(video, 'seeked', () => { video.currentTime = video.duration * fraction; });
+        paintMedia(video, video.videoWidth, video.videoHeight);
+        largest = Math.max(largest, encodeJpeg([0.91, 0.86, 0.80]).length);
+      }
+      await waitForMedia(video, 'seeked', () => { video.currentTime = 0; });
+      const count = Math.min(Math.round(video.duration * 25), Math.floor((frameBudget - 4) / (largest * 1.08 + 4)));
+      if (count < 2) throw new Error('Для этого видео мало свободного места. Удали старый файл или укороти видео.');
+      for (let frame = 0; frame < count; frame++) {
+        if (frame) await waitForMedia(video, 'seeked', () => {
+          video.currentTime = frame * video.duration / count;
+        });
+        paintMedia(video, video.videoWidth, video.videoHeight);
+        addFrame(video.duration * 1000 / count, count);
+      }
+    } finally {
+      video.removeAttribute('src');
+      video.load();
+      if (localVideo) URL.revokeObjectURL(localVideo);
+    }
+  } else if (card.kind === 'animation') {
+    const file = card.file || await fetch(mediaSource(card)).then(response => {
+      if (!response.ok) throw new Error('GIF не загрузился.');
+      return response.blob();
+    });
+    if (file.size > 12000000) throw new Error('GIF больше 12 МБ.');
+    const pixels = document.createElement('canvas');
+    const data = new Uint8Array(await file.arrayBuffer());
+    let count = 0;
+    for (const frame of decodeGif(data, true)) {
+      if (++count > MaxCardFrames) throw new Error('Анимация содержит больше 900 кадров.');
+    }
+    for (const frame of decodeGif(data)) {
+      if (!frames) {
+        pixels.width = frame.width;
+        pixels.height = frame.height;
+      }
+      pixels.getContext('2d').putImageData(new ImageData(frame.pixels, frame.width, frame.height), 0, 0);
+      paintMedia(pixels, frame.width, frame.height);
+      addFrame(frame.delay, count);
+    }
+  } else {
+    const image = new Image();
+    await waitForMedia(image, 'load', () => { image.src = mediaSource(card); });
+    paintMedia(image, image.naturalWidth, image.naturalHeight);
+    return stillCard();
+  }
+  if (!frames) throw new Error('В файле нет кадров.');
+  if (pack && parts.length > 3) {
+    const packed = await packAnimation(parts);
+    if (packed.size < total && packed.size <= budget) return packed;
+    if (total > budget && !fitFrames) return encodeScreenCard(card, budget, true, true);
+  }
+  return new Blob(parts, { type: 'application/octet-stream' });
+}
+
+async function uploadCard(card) {
+  const statusText = card.kind === 'text' ? card.text.trim() : '';
+  const studio = studioSettings(card);
+  if (card.kind === 'animation' && studio.pin) return { statusText, preset: studio.pin, studio };
+  if (card.legacy && card.savedSignature === textSignature(card)) {
+    return { ...card.legacy, studio };
+  }
+  if (card.kind === 'text' && !statusText) throw new Error('Добавь текст в текстовую карточку.');
+  if (new TextEncoder().encode(statusText).length > 120) throw new Error('Максимум 120 байт текста.');
+  if (card.savedMedia && (card.kind !== 'text' || card.savedSignature === textSignature(card))) {
+    return { statusText, media: card.savedMedia, studio };
+  }
+  const available = (await request('/api/state')).storage?.uploadBytes;
+  const budget = Number.isFinite(available) ? Math.min(available, MaxCardBytes) : MaxCardBytes;
+  if (budget < 1024) throw new Error('Память заколки заполнена.');
+  const media = await encodeScreenCard(card, budget);
+  if (media.size > budget) throw new Error('В памяти заколки не хватает места для этой карточки.');
+  const upload = new FormData();
+  upload.append('media', media, 'card.dhc');
+  const result = await request('/api/media', {
+    method: 'POST', headers: { 'X-HairClip-Media': 'DHC1' }, body: upload
+  }, 75000);
+  return { statusText, media: result.media, studio };
+}
+
+function studioSettings(card) {
+  const { kind, color, second, background, ink, size, motion, speed, duration, name } = card;
+  const pin = pinterestTemplates.find(template => template.pinMedia === card.pinMedia);
+  let mediaType;
+  if (kind === 'animation') {
+    mediaType = card.mediaType || pin?.mediaType;
+    if (!mediaType && card.loop) mediaType = 'pixel_animation';
+    if (!mediaType && (card.file || card.pinMedia || card.mediaData)) mediaType = card.video ? 'video' : 'gif';
+  }
+  return { kind, color, second, background, ink, size, motion, speed, duration, name: name?.slice(0, 100),
+    pin: pin?.source.split('/').at(-2), mediaType, textRender: kind === 'text' ? 2 : undefined };
+}
+
+function textSignature(card) {
+  const { duration, name, ...appearance } = studioSettings(card);
+  return JSON.stringify([card.text, appearance]);
+}
+
+let listsReady = false;
+async function restoreSavedLists() {
+  if (location.protocol === 'file:') {
+    byId('studioControls').inert = false;
     return;
   }
-  button.disabled = true;
+  byId('retryLists').hidden = true;
+  byId('loadNote').textContent = 'Загружаем ленты с заколки…';
   try {
-    await request('/api/statuses?mode=' + mode, {
+    const modes = [['screen', 'normal'], ['mood', 'moods']];
+    await loadLibrary();
+    const lists = await Promise.all(modes.map(([, mode]) => request('/api/statuses?mode=' + mode)));
+    if (!lists.every(Array.isArray)) throw new Error('invalid_catalog');
+    for (const [index, [name]] of modes.entries()) {
+      if (!Array.isArray(lists[index]) || !lists[index].length) continue;
+      lanes[name] = lists[index].map(entry => {
+        const settings = entry.studio || {};
+        const card = { ...makeCard(entry.statusText || ''), ...settings };
+        const pin = pinterestTemplates.find(template => template.source.split('/').at(-2) === settings.pin);
+        if (pin) Object.assign(card, { pinMedia: pin.pinMedia, video: pin.video, poster: pin.poster });
+        if (entry.media) {
+          card.savedMedia = entry.media;
+          if (!settings.kind && !entry.statusText) card.kind = 'image';
+          if (card.kind !== 'text' || settings.textRender === 2 || !entry.studio)
+            card.savedSignature = textSignature(card);
+        } else if (entry.jpeg || entry.frames) {
+          card.legacy = { statusText: entry.statusText, jpeg: entry.jpeg, frames: entry.frames, frameMs: entry.frameMs };
+          if (entry.jpeg && !settings.kind) card.kind = 'image';
+          card.savedSignature = textSignature(card);
+        }
+        return card;
+      });
+      selected[name] = 0;
+    }
+    render();
+    listsReady = true;
+    byId('studioControls').inert = false;
+    byId('loadNote').textContent = '';
+  } catch {
+    byId('loadNote').textContent = 'Не удалось загрузить сохранённые ленты с заколки.';
+    byId('retryLists').hidden = false;
+  }
+}
+
+async function saveToClip(showSelected) {
+  if (!listsReady) return;
+  const show = byId('showCard');
+  const save = byId('saveCatalog');
+  const note = byId('studioNote');
+  const mode = lane === 'mood' ? 'moods' : 'normal';
+  const originals = showSelected ? [current()] : [...cards()];
+  const items = originals.map(card => ({ ...card }));
+  if (!items.length || items.length > 12) {
+    note.textContent = 'В списке должно быть от 1 до 12 карточек.';
+    return;
+  }
+  show.disabled = save.disabled = true;
+  try {
+    const uploaded = [];
+    for (const card of items) {
+      note.textContent = 'Готовим карточку ' + (uploaded.length + 1) + ' из ' + items.length + '…';
+      uploaded.push(await uploadCard(card));
+    }
+    const result = await request(showSelected ? '/api/status' : '/api/statuses?mode=' + mode, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(items)
+      body: JSON.stringify(showSelected ? uploaded[0] : uploaded)
     });
-    note.textContent = 'Список сохранён на заколке.';
+    items.forEach((snapshot, i) => {
+      const card = originals[i];
+      if (uploaded[i].media && textSignature(card) === textSignature(snapshot) &&
+          card.url === snapshot.url && card.pinMedia === snapshot.pinMedia &&
+          card.mediaData === snapshot.mediaData && card.file === snapshot.file &&
+          card.loop === snapshot.loop) {
+        card.savedMedia = uploaded[i].media;
+        card.savedSignature = textSignature(snapshot);
+      }
+    });
+    note.textContent = showSelected ? 'Карточка показана на заколке.' : 'Список сохранён на заколке.';
+    if (showSelected) showMemory(result);
+    else updateStorage();
+    updateDeviceCards();
   } catch (error) {
-    note.textContent = 'Сохранение списка не подтверждено. ' + error.message;
+    note.textContent = 'Заколка не подтвердила сохранение. ' + error.message;
   } finally {
-    button.disabled = false;
+    show.disabled = save.disabled = false;
+  }
+}
+
+byId('showCard').onclick = () => saveToClip(true);
+byId('saveCatalog').onclick = () => saveToClip(false);
+
+updateStorage();
+byId('retryLists').onclick = restoreSavedLists;
+restoreSavedLists();
+const wifi = {
+  page: byId('wifiPage'), form: byId('wifiForm'), choices: byId('wifiChoices'),
+  networks: byId('wifiNetworks'), scan: byId('wifiScan'),
+  passwordBox: byId('wifiPasswordBox'), password: byId('wifiPassword'),
+  connect: byId('wifiConnect'), disconnect: byId('wifiDisconnect'), status: byId('wifiStatus'), update: byId('wifiUpdate'),
+  ota: byId('otaStatus'), progress: byId('otaProgress')
+};
+let wifiRun = 0;
+let wifiBusy = false;
+let wifiConnected = false;
+let selectedNetwork;
+
+const wifiErrors = {
+  invalid_password: 'Для защищённой сети нужен пароль длиной 8–63 байта.',
+  connection_failed: 'Заколка не подключилась. Проверь пароль и сигнал сети.',
+  busy: 'Дождись окончания обновления прошивки.',
+  disconnect_failed: 'Заколка не смогла отключиться от внешней сети. Попробуй ещё раз.',
+  source_unconfigured: 'Источник обновлений ещё не настроен.',
+  source_unreachable: 'Источник недоступен. Проверь интернет и попробуй снова.',
+  time_unavailable: 'Заколка не смогла установить время для проверки HTTPS.',
+  wifi_required: 'Сначала подключи заколку к сети с интернетом.',
+  checksum_mismatch: 'Контрольная сумма не совпала. Прошивка не переключена.',
+  invalid_image: 'Плата отклонила образ прошивки.'
+};
+
+function wifiControls() {
+  const secured = Boolean(selectedNetwork?.secured);
+  wifi.passwordBox.hidden = !secured;
+  wifi.password.disabled = !secured || wifiBusy;
+  wifi.password.required = secured;
+  wifi.networks.disabled = wifiBusy;
+  wifi.scan.disabled = wifiBusy;
+  wifi.connect.disabled = wifiBusy || !selectedNetwork;
+  wifi.disconnect.hidden = !wifiConnected;
+  wifi.disconnect.disabled = wifiBusy || !wifiConnected;
+  wifi.update.disabled = wifiBusy || !wifiConnected;
+}
+
+async function wifiRequest(path, body) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+  const opts = { cache: 'no-store', signal: controller.signal };
+  if (body !== undefined) {
+    opts.method = 'POST';
+    opts.headers = { 'Content-Type': 'application/json' };
+    opts.body = JSON.stringify(body);
+  }
+  try {
+    const response = await fetch(path, opts);
+    if (response.status === 202 || response.status === 204) return {};
+    const state = await response.json();
+    if (!response.ok) throw new Error(wifiErrors[state.error] || 'Ошибка платы: ' + response.status);
+    return state;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function waitForWifi(path, run, timeout, done) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline && run === wifiRun) {
+    let state;
+    try { state = await wifiRequest(path); }
+    catch { /* The access point may briefly change channel. */ }
+    if (state && done(state)) return state;
+    await new Promise(resolve => setTimeout(resolve, 650));
+  }
+  if (run === wifiRun) throw new Error('Плата перестала отвечать. Проверь подключение к её сети.');
+}
+
+function renderNetworks(networks) {
+  wifi.choices.replaceChildren();
+  for (const network of networks) {
+    const row = document.createElement('label');
+    row.className = 'network';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'wifiNetwork';
+    const text = document.createElement('span');
+    const name = document.createElement('strong');
+    const details = document.createElement('small');
+    name.textContent = network.name;
+    details.textContent = network.signal + ' дБм · ' + (network.secured ? 'Защищённая' : 'Открытая сеть');
+    text.append(name, details);
+    row.append(radio, text);
+    wifi.choices.append(row);
+    radio.onchange = () => {
+      selectedNetwork = network;
+      wifi.password.value = '';
+      wifiControls();
+    };
+  }
+}
+
+async function scanWifi() {
+  const run = ++wifiRun;
+  wifiBusy = true;
+  selectedNetwork = undefined;
+  wifi.password.value = '';
+  wifi.choices.replaceChildren();
+  wifi.status.textContent = 'Поиск сетей 2,4 ГГц…';
+  wifiControls();
+  try {
+    await wifiRequest('/api/wifi/scan', {});
+    const result = await waitForWifi('/api/wifi/scan', run, 18000, state => !state.scanning);
+    if (run !== wifiRun) return;
+    renderNetworks(result.networks);
+    const connection = await wifiRequest('/api/wifi/status');
+    if (run !== wifiRun) return;
+    wifiConnected = connection.connected;
+    wifi.status.textContent = wifiConnected ? wifiConnectionMessage(connection)
+      : result.networks.length ? 'Выбери сеть.' : 'Доступные сети не найдены.';
+  } catch (error) {
+    if (run === wifiRun) wifi.status.textContent = error.message;
+  } finally {
+    if (run === wifiRun) { wifiBusy = false; wifiControls(); }
+  }
+}
+
+wifi.scan.onclick = scanWifi;
+wifi.disconnect.onclick = async () => {
+  const run = ++wifiRun;
+  wifiBusy = true;
+  wifiControls();
+  try {
+    await wifiRequest('/api/wifi/disconnect', {});
+    if (run !== wifiRun) return;
+    wifiConnected = false;
+    wifi.status.textContent = 'Интернет выключен. Редактор по-прежнему доступен.';
+  } catch (error) {
+    if (run === wifiRun) wifi.status.textContent = error.message;
+  } finally {
+    if (run === wifiRun) { wifiBusy = false; wifiControls(); }
+  }
+};
+function wifiConnectionMessage(state) {
+  return 'Заколка подключена к ' + state.name + '. ' +
+    (state.internetSharing ? 'Раздача через HairClip включена.' : 'Раздача через HairClip недоступна.');
+}
+
+wifi.form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (wifi.connect.disabled || !wifi.form.reportValidity()) return;
+  const run = ++wifiRun;
+  const credentials = { id: selectedNetwork.id, password: wifi.password.value };
+  wifi.password.value = '';
+  wifiBusy = true;
+  wifiConnected = false;
+  wifi.status.textContent = 'Подключение к ' + selectedNetwork.name + '…';
+  wifiControls();
+  try {
+    await wifiRequest('/api/wifi/connect', credentials);
+    const state = await waitForWifi('/api/wifi/status', run, 28000, value => !value.connecting);
+    if (run !== wifiRun) return;
+    wifiConnected = state.connected;
+    if (!wifiConnected) throw new Error(wifiErrors[state.error] || wifiErrors.connection_failed);
+    wifi.status.textContent = wifiConnectionMessage(state);
+  } catch (error) {
+    if (run === wifiRun) wifi.status.textContent = error.message;
+  } finally {
+    if (run === wifiRun) { wifiBusy = false; wifiControls(); }
   }
 });
 
-update(false);
+wifi.update.onclick = async () => {
+  const run = ++wifiRun;
+  wifiBusy = true;
+  wifi.ota.textContent = 'Проверка версии по HTTPS…';
+  wifiControls();
+  try {
+    await wifiRequest('/api/ota', {});
+    await waitForWifi('/api/ota', run, 220000, state => {
+      wifi.progress.hidden = state.phase !== 'downloading';
+      wifi.progress.value = state.progress;
+      const messages = {
+        checking: 'Проверка версии по HTTPS…',
+        downloading: 'Скачивание прошивки… ' + state.progress + '%',
+        installing: 'Проверка и установка прошивки…',
+        current: 'Уже установлена актуальная версия.',
+        restarting: 'Заколка перезапускается. Открой её сеть снова, чтобы проверить версию.',
+        failed: wifiErrors[state.error] || 'Обновление не завершилось: ' + state.error
+      };
+      wifi.ota.textContent = messages[state.phase] || '';
+      if (state.phase === 'restarting') wifiConnected = false;
+      return ['current', 'restarting', 'failed'].includes(state.phase);
+    });
+  } catch (error) {
+    if (run === wifiRun) wifi.ota.textContent = error.message;
+  } finally {
+    if (run === wifiRun) { wifi.progress.hidden = true; wifiBusy = false; wifiControls(); }
+  }
+};
+
+function routeEditor() {
+  const onWifi = location.hash === '#wifi';
+  const wasOnWifi = !wifi.page.hidden;
+  wifi.page.hidden = !onWifi;
+  byId('studioPage').hidden = onWifi;
+  for (const [id, active] of [['navWifi', onWifi], ['navStudio', !onWifi]]) {
+    const link = byId(id);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (onWifi && !wasOnWifi) {
+    stop();
+    scanWifi();
+  } else if (!onWifi && wasOnWifi) {
+    wifiRun++;
+    wifi.password.value = '';
+  }
+}
+window.addEventListener('hashchange', routeEditor);
+routeEditor();
 </script>
 </html>
-
-
-
-
-
-
-
-
-

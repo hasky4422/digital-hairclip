@@ -1,44 +1,275 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <LittleFS.h>
+#include <MD5Builder.h>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
 #include <U8g2lib.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <driver/rtc_io.h>
+#include <driver/gpio.h>
+#include <soc/usb_serial_jtag_reg.h>
+#include <soc/gpio_reg.h>
 #include <esp_sleep.h>
+#include <esp_ota_ops.h>
+#include <esp_heap_caps.h>
+#include <esp_lcd_io_i80.h>
+#include <esp_lcd_panel_io.h>
+#include <esp32-hal-cpu.h>
+#include <esp_partition.h>
+#include <esp32s3/rom/tjpgd.h>
+#if __has_include(<miniz.h>)
+#include <miniz.h>
+#else
+#include <esp32s3/rom/miniz.h>
+#endif
 #include <bootloader_random.h>
 #include <mbedtls/base64.h>
+#include <memory>
+#include <vector>
+#include "maintenance.h"
+#include "embedded_editor.h"
+#define PLM_NO_STDIO
+#include "pl_mpeg.h"
 
 namespace {
-constexpr int PowerButton = 14;
-constexpr int SelectButton = 0;
+constexpr int UserButton = 14;
+constexpr int BootButton = 0;
 constexpr uint32_t HoldMs = 900;
-constexpr uint32_t TapMs = 320;
+constexpr uint32_t PowerHoldMs = 3000;
+constexpr uint32_t TapMs = 420;
 constexpr int Backlight = 38;
+uint8_t brightness = 16;
+constexpr int BatteryAdc = 4;
+constexpr uint32_t BatteryShowMs = 2000;
+constexpr uint32_t BatteryLogInterval = 120000;
+constexpr size_t BatteryLogLimit = 65536;
+constexpr auto BatteryLogPath = "/battery-log-v3.csv";
+constexpr auto ChargeLogPath = "/charge-log.csv";
+constexpr auto BatteryLogV2Path = "/battery-log-v2.csv";
+constexpr auto PreviousBatteryLogPath = "/battery-log.csv";
+constexpr uint32_t BatteryReleaseDebounceMs = 40;
+constexpr uint32_t PowerAnimationMs = 1300;
+constexpr uint32_t WifiDetailsMs = 30000;
 constexpr int MediaWidth = 32;
 constexpr int MediaHeight = 16;
 constexpr size_t FrameBytes = MediaWidth * MediaHeight * 2;
 constexpr size_t DocumentBytes = 16000;
 constexpr uint32_t EditMs = 300000;
-constexpr uint32_t ShowMs = 15000;
+constexpr unsigned DisplayWidth = 320;
+constexpr unsigned DisplayHeight = 170;
+constexpr size_t RawCardBytes = DisplayWidth * DisplayHeight * sizeof(uint16_t);
+constexpr size_t FrameDmaAlignment = 64;
+static_assert(RawCardBytes % FrameDmaAlignment == 0);
+constexpr size_t CardMagicBytes = 4;
+constexpr size_t MaxJpegBytes = 32000;
+constexpr size_t MaxMediaBytes = 3000000;
+constexpr size_t CatalogReserve = 32768;
+constexpr unsigned MaxMediaFrames = 900;
 
 TFT_eSPI display;
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C textCanvas(U8G2_R0);
-WebServer server(80);
+WebServer server(IPAddress(192, 168, 4, 1), 80);
 Preferences settings;
 DynamicJsonDocument confirmed(DocumentBytes);
 String wifiPassword;
 String network;
 bool radio = false;
 bool filesystem = false;
-bool screen = false;
+bool shuttingDown = false;
+bool wakeButtonLatched = false;
+bool batteryLogging = false;
+enum class ChargeTest { Idle, Timing, FinalReading };
+ChargeTest chargeTest = ChargeTest::Idle;
+unsigned chargeStartMv = 0;
+uint32_t chargeSeconds = 0;
+bool usbHostActive = false;
+constexpr auto BatteryCalibrationKey = "bat-learn1";
+constexpr unsigned DefaultFullMv = 4200;
+constexpr unsigned MinimumFullSampleMv = 4050;
+constexpr unsigned MaximumFullSampleMv = 4250;
+constexpr uint8_t BatteryLearningVotes = 3;
+struct BatteryCalibration {
+    uint16_t fullMv = 0;
+    uint16_t candidateMv = 0;
+    uint8_t votes = 0;
+    uint8_t brightnessStep = 0;
+};
+BatteryCalibration batteryCalibration;
+uint32_t idleSleepCount = 0, idleSleepMs = 0;
+constexpr uint32_t MinimumNapMs = 12;
+unsigned presetCpuMHz = 160;
+uint32_t batteryRun, batteryRunStart, nextBatterySample;
 bool moods = false;
-uint32_t radioEnd, screenEnd, showAt, shownSince, nextDraw;
+bool rightSide = false;
+uint32_t radioEnd, shownSince, nextDraw;
+bool paintPending = true;
+uint32_t batteryUntil;
+uint32_t wifiDetailsUntil;
+bool batteryVisible = false;
+bool wifiDetailsVisible = false;
+File playingMedia;
+bool playingRaw = false;
+uint8_t jpegBytes[MaxJpegBytes];
+uint16_t* decodedFrame = nullptr;
+bool decodedFrameDmaCompatible = false;
+plm_video_t* presetVideo = nullptr;
+void presentMotionFrame();
+void releaseDisplayDma();
+
+const EditorAsset* findPreset(const char* id) {
+    if (!id || !*id || strlen(id) > 20 || strspn(id, "0123456789") != strlen(id)) return nullptr;
+    String path = String("/media/pin-") + id + ".m1v";
+    for (const auto& asset : EditorAssets) if (path == asset.path && LittleFS.exists(asset.path)) return &asset;
+    return nullptr;
+}
+
+bool inflateBytes(File& file, uint32_t size, uint8_t* pixels, size_t capacity);
+
+bool packedMovie(File& file, uint32_t& rawSize) {
+    char magic[4];
+    if (file.read(reinterpret_cast<uint8_t*>(magic), 4) == 4 && !memcmp(magic, "DHZV", 4)) {
+        rawSize = 0;
+        if (file.read(reinterpret_cast<uint8_t*>(&rawSize), 4) != 4) rawSize = 0;
+        return true;
+    }
+    file.seek(0);
+    return false;
+}
+
+uint8_t* readMovie(File& file, uint32_t& size) {
+    if (!file || file.size() > MaxMediaBytes) return nullptr;
+    size = file.size();
+    bool packed = packedMovie(file, size);
+    if (!size || size > MaxMediaBytes) return nullptr;
+    auto* bytes = static_cast<uint8_t*>(ps_malloc(size));
+    if (!bytes) return nullptr;
+    bool ok = packed ? inflateBytes(file, file.size() - file.position(), bytes, size)
+                     : file.read(bytes, size) == size;
+    if (ok) return bytes;
+    free(bytes);
+    return nullptr;
+}
+
+struct VideoTiming {
+    uint32_t frames = 0, overBudget = 0, shortGap = 0;
+    uint64_t decodeUs = 0, colorUs = 0, transferUs = 0;
+};
+VideoTiming liveVideoTiming;
+bool videoProfiling = false;
+uint32_t videoProfileStarted, videoProfileSleepMs;
+
+static inline uint16_t videoPixel(uint8_t y, int red, int green, int blue) {
+    const int luma = 298 * (y - 16) + 128;
+    const unsigned r = constrain((luma + red) >> 8, 0, 255);
+    const unsigned g = constrain((luma + green) >> 8, 0, 255);
+    const unsigned b = constrain((luma + blue) >> 8, 0, 255);
+    return ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3);
+}
+
+void convertVideoFrame(const plm_frame_t& frame) {
+    static_assert(DisplayWidth % 2 == 0 && DisplayHeight % 2 == 0);
+    for (unsigned row = 0; row < DisplayHeight; row += 2) {
+        const uint8_t* top = frame.y.data + row * frame.y.width;
+        const uint8_t* bottom = top + frame.y.width;
+        const uint8_t* cbRow = frame.cb.data + (row / 2) * frame.cb.width;
+        const uint8_t* crRow = frame.cr.data + (row / 2) * frame.cr.width;
+        auto* topPixels = decodedFrame + row * DisplayWidth;
+        auto* bottomPixels = topPixels + DisplayWidth;
+        for (unsigned x = 0; x < DisplayWidth; x += 2) {
+            const int cb = cbRow[x / 2] - 128;
+            const int cr = crRow[x / 2] - 128;
+            const int red = 409 * cr;
+            const int green = -100 * cb - 208 * cr;
+            const int blue = 516 * cb;
+            topPixels[x] = videoPixel(top[x], red, green, blue);
+            topPixels[x + 1] = videoPixel(top[x + 1], red, green, blue);
+            bottomPixels[x] = videoPixel(bottom[x], red, green, blue);
+            bottomPixels[x + 1] = videoPixel(bottom[x + 1], red, green, blue);
+        }
+    }
+}
+
+bool verifyVideoColors(const plm_frame_t& frame) {
+    for (unsigned row = 0; row < DisplayHeight; ++row) {
+        const auto* y = frame.y.data + row * frame.y.width;
+        const unsigned chroma = (row / 2) * frame.cb.width;
+        for (unsigned x = 0; x < DisplayWidth; ++x) {
+            const int cb = frame.cb.data[chroma + x / 2] - 128;
+            const int cr = frame.cr.data[chroma + x / 2] - 128;
+            const int luma = 298 * (y[x] - 16) + 128;
+            const unsigned r = constrain((luma + 409 * cr) >> 8, 0, 255);
+            const unsigned g = constrain((luma - 100 * cb - 208 * cr) >> 8, 0, 255);
+            const unsigned b = constrain((luma + 516 * cb) >> 8, 0, 255);
+            const unsigned expected = ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3);
+            if (decodedFrame[row * DisplayWidth + x] != expected) return false;
+        }
+    }
+    return true;
+}
+
+bool drawPreset(const char* id, VideoTiming* timing = nullptr, bool verify = false) {
+    if (!decodedFrame) return false;
+    if (!presetVideo) {
+        const auto* asset = findPreset(id);
+        if (!asset) return false;
+        File file = LittleFS.open(asset->path, FILE_READ);
+        uint32_t size = 0;
+        auto* bytes = readMovie(file, size);
+        if (!bytes) return false;
+        auto* buffer = plm_buffer_create_with_memory(bytes, size, true);
+        if (!buffer) { free(bytes); return false; }
+        presetVideo = plm_video_create_with_buffer(buffer, true);
+        if (!presetVideo) return false;
+        plm_video_set_no_delay(presetVideo, true);
+    }
+    uint32_t started = millis();
+    const uint32_t decodeStart = timing ? micros() : 0;
+    auto* frame = plm_video_decode(presetVideo);
+    if (!frame) {
+        plm_video_rewind(presetVideo);
+        frame = plm_video_decode(presetVideo);
+    }
+    if (!frame || frame->width != DisplayWidth || frame->height != DisplayHeight) return false;
+    const uint32_t colorStart = timing ? micros() : 0;
+    convertVideoFrame(*frame);
+    const uint32_t transferStart = timing ? micros() : 0;
+    presentMotionFrame();
+    const uint32_t framePeriodMs = lround(1000 / plm_video_get_framerate(presetVideo));
+    if (timing) {
+        const uint32_t finished = micros();
+        const uint32_t frameUs = finished - decodeStart;
+        ++timing->frames;
+        timing->decodeUs += uint32_t(colorStart - decodeStart);
+        timing->colorUs += uint32_t(transferStart - colorStart);
+        timing->transferUs += uint32_t(finished - transferStart);
+        if (frameUs >= framePeriodMs * 1000) ++timing->overBudget;
+        else if (frameUs + MinimumNapMs * 1000 > framePeriodMs * 1000) ++timing->shortGap;
+    }
+    if (verify && !verifyVideoColors(*frame)) {
+        Serial.println("VIDTEST pixel mismatch");
+        return false;
+    }
+    paintPending = true;
+    nextDraw = started + framePeriodMs;
+    return true;
+}
+File incomingMedia;
+MD5Builder mediaHash;
+String uploadedMedia;
+int uploadError = 0;
+size_t uploadedBytes = 0;
 
 bool due(uint32_t time) {
     return static_cast<int32_t>(millis() - time) >= 0;
+}
+
+void setDisplayCpuSpeed(uint32_t megahertz) {
+    static uint32_t requested = 0;
+    if (requested == megahertz) return;
+    requested = megahertz;
+    if (!setCpuFrequencyMhz(megahertz)) Serial.println("CPU frequency change unavailable.");
 }
 
 bool decode(const char* input, uint8_t* output) {
@@ -49,9 +280,421 @@ bool decode(const char* input, uint8_t* output) {
         written == FrameBytes;
 }
 
+struct JpegInput {
+    const uint8_t* bytes;
+    size_t size;
+    size_t offset;
+};
+
+unsigned readJpeg(JDEC* decoder, uint8_t* target, unsigned count) {
+    auto& input = *static_cast<JpegInput*>(decoder->device);
+    count = std::min<size_t>(count, input.size - input.offset);
+    if (target) memcpy(target, input.bytes + input.offset, count);
+    input.offset += count;
+    return count;
+}
+
+unsigned drawJpegBlock(JDEC*, void* bitmap, JRECT* rect) {
+    const uint8_t* pixel = static_cast<const uint8_t*>(bitmap);
+    uint16_t colors[16 * 16];
+    const unsigned width = rect->right - rect->left + 1;
+    const unsigned height = rect->bottom - rect->top + 1;
+    const unsigned count = width * height;
+    if (count > sizeof(colors) / sizeof(colors[0]) ||
+        rect->right >= DisplayWidth || rect->bottom >= DisplayHeight) return 0;
+    for (unsigned i = 0; i < count; ++i) {
+        colors[i] = display.color565(pixel[0], pixel[1], pixel[2]);
+        pixel += 3;
+    }
+    if (decodedFrame) {
+        for (unsigned row = 0; row < height; ++row)
+            memcpy(decodedFrame + (rect->top + row) * DisplayWidth + rect->left,
+                   colors + row * width, width * sizeof(uint16_t));
+    } else display.pushImage(rect->left, rect->top, width, height, colors);
+    return 1;
+}
+
+unsigned validateJpegBlock(JDEC*, void*, JRECT*) { return 1; }
+
+bool decodeCardJpeg(const uint8_t* bytes, size_t size, bool paint, bool motion = false) {
+    JpegInput input{bytes, size, 0};
+    alignas(4) static uint8_t workspace[4096];
+    JDEC decoder;
+    if (jd_prepare(&decoder, readJpeg, workspace, sizeof(workspace), &input) != JDR_OK ||
+        decoder.width != DisplayWidth || decoder.height != DisplayHeight) return false;
+    bool success = jd_decomp(&decoder, paint ? drawJpegBlock : validateJpegBlock, 0) == JDR_OK;
+    if (success && paint && decodedFrame) {
+        if (motion) presentMotionFrame();
+        else display.pushImage(0, 0, DisplayWidth, DisplayHeight, decodedFrame);
+    }
+    return success;
+}
+
+bool readCardImage(const char* encoded, bool paint) {
+    if (!encoded || strlen(encoded) > 12000) return false;
+    constexpr size_t legacyLimit = 9000;
+    std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[legacyLimit]);
+    if (!bytes) return false;
+    size_t size = 0;
+    if (mbedtls_base64_decode(bytes.get(), legacyLimit, &size,
+        reinterpret_cast<const uint8_t*>(encoded), strlen(encoded)) != 0) return false;
+    return decodeCardJpeg(bytes.get(), size, paint);
+}
+
+String mediaPath(const char* id) {
+    if (!id || strlen(id) != 32 || strspn(id, "0123456789abcdef") != 32) return {};
+    return String("/card-") + id + ".dhc";
+}
+
+bool mediaFrame(File& file, uint16_t& length, uint16_t& duration) {
+    uint8_t header[4];
+    if (file.read(header, sizeof(header)) != sizeof(header)) return false;
+    length = header[0] | (header[1] << 8);
+    duration = header[2] | (header[3] << 8);
+    return length > 0 && length <= MaxJpegBytes && duration >= 20 &&
+        length <= file.size() - file.position();
+}
+
+// DHZ1 stores a zlib-compressed RGB565 image, followed by the JPEG thumbnail.
+uint32_t compressedImageSize(File& file) {
+    uint8_t header[4];
+    if (file.read(header, sizeof(header)) != sizeof(header)) return 0;
+    const uint32_t size = header[0] | (uint32_t(header[1]) << 8) |
+        (uint32_t(header[2]) << 16) | (uint32_t(header[3]) << 24);
+    return size && size < RawCardBytes && size < file.size() - file.position() ? size : 0;
+}
+
+bool inflateBytes(File& file, uint32_t size, uint8_t* pixels, size_t capacity) {
+    if (!pixels || !size) return false;
+    std::unique_ptr<uint8_t, decltype(&free)> bytes(static_cast<uint8_t*>(ps_malloc(size)), free);
+    std::unique_ptr<tinfl_decompressor, decltype(&free)> inflater(
+        static_cast<tinfl_decompressor*>(ps_malloc(sizeof(tinfl_decompressor))), free);
+    if (!bytes || !inflater || file.read(bytes.get(), size) != size) return false;
+    size_t consumed = size, produced = capacity;
+    tinfl_init(inflater.get());
+    return tinfl_decompress(inflater.get(), bytes.get(), &consumed, pixels, pixels, &produced,
+        TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) == TINFL_STATUS_DONE &&
+        produced == capacity && consumed == size;
+}
+
+bool inflateCard(File& file, uint32_t size) {
+    return inflateBytes(file, size, reinterpret_cast<uint8_t*>(decodedFrame), RawCardBytes);
+}
+
+bool matchesMovie(File& file, const char* expected) {
+    uint32_t size = 0;
+    std::unique_ptr<uint8_t, decltype(&free)> data(readMovie(file, size), free);
+    if (!data) return false;
+    MD5Builder hash;
+    hash.begin();
+    hash.add(data.get(), size);
+    hash.calculate();
+    return hash.toString() == expected;
+}
+
+// Run once during USB servicing of an existing library. Publish only after
+// reopening the temporary file and verifying every decompressed byte.
+bool packPreset(const PresetPair& pair) {
+    File input = LittleFS.open(pair.movie, FILE_READ);
+    if (!input) return true; // The owner may have deleted this preset.
+    uint32_t rawSize = input.size();
+    if (!packedMovie(input, rawSize)) {
+        if (!rawSize || rawSize > MaxMediaBytes ||
+            LittleFS.totalBytes() - LittleFS.usedBytes() < rawSize + CatalogReserve) return false;
+        std::unique_ptr<tdefl_compressor, decltype(&free)> compressor(
+            static_cast<tdefl_compressor*>(ps_malloc(sizeof(tdefl_compressor))), free);
+        if (!compressor) return false;
+        const char* temp = "/pack-movie.tmp";
+        File output = LittleFS.open(temp, "w");
+        auto writeBlock = [](const void* buf, int n, void* user) -> mz_bool {
+            return static_cast<File*>(user)->write(static_cast<const uint8_t*>(buf), n) == size_t(n);
+        };
+        bool ok = output && output.write(reinterpret_cast<const uint8_t*>("DHZV"), 4) == 4 &&
+            output.write(reinterpret_cast<const uint8_t*>(&rawSize), 4) == 4 &&
+            tdefl_init(compressor.get(), writeBlock, &output, TDEFL_WRITE_ZLIB_HEADER | 512) == TDEFL_STATUS_OKAY;
+        uint8_t chunk[1024];
+        while (ok && input.position() < rawSize) {
+            size_t n = input.read(chunk, sizeof(chunk));
+            ok = n && tdefl_compress_buffer(compressor.get(), chunk, n, TDEFL_NO_FLUSH) == TDEFL_STATUS_OKAY;
+            delay(1);
+        }
+        ok = ok && tdefl_compress_buffer(compressor.get(), nullptr, 0, TDEFL_FINISH) == TDEFL_STATUS_DONE;
+        output.close();
+        compressor.reset();
+        File check = LittleFS.open(temp, FILE_READ);
+        ok = ok && check && matchesMovie(check, pair.movieMd5);
+        bool smaller = ok && check.size() < rawSize;
+        check.close();
+        input.close();
+        if (smaller && !LittleFS.rename(temp, pair.movie)) ok = false;
+        LittleFS.remove(temp);
+        if (!ok) return false;
+    } else {
+        input.seek(0);
+        if (!matchesMovie(input, pair.movieMd5)) return false;
+        input.close();
+    }
+    File preview = LittleFS.open(pair.preview, FILE_READ);
+    if (!preview) return true;
+    MD5Builder hash;
+    hash.begin();
+    if (!hash.addStream(preview, preview.size())) return false;
+    hash.calculate();
+    preview.close();
+    return hash.toString() == pair.previewMd5 && LittleFS.remove(pair.preview);
+}
+
+struct FrameBlock {
+    std::unique_ptr<uint8_t, decltype(&free)> bytes{nullptr, free};
+    size_t at = 0, end = 0;
+
+    bool load(File& file) {
+        uint32_t lengths[2]; // little-endian on ESP32
+        if (file.read(reinterpret_cast<uint8_t*>(lengths), sizeof(lengths)) != sizeof(lengths)) return false;
+        const size_t packed = lengths[0], raw = lengths[1];
+        if (raw < 5 || raw > 65536 || packed >= raw || (packed ? packed : raw) > file.size() - file.position())
+            return false;
+        if (!bytes) bytes.reset(static_cast<uint8_t*>(ps_malloc(65536)));
+        if (!bytes) return false;
+        at = 0;
+        end = raw;
+        return packed ? inflateBytes(file, packed, bytes.get(), raw) : file.read(bytes.get(), raw) == raw;
+    }
+
+    bool frame(bool paint, uint16_t& duration) {
+        if (end - at < 4) return false;
+        const auto* p = bytes.get() + at;
+        const size_t len = p[0] | (p[1] << 8);
+        duration = p[2] | (p[3] << 8);
+        if (!len || len > MaxJpegBytes || len > end - at - 4 || duration < 20 ||
+            !decodeCardJpeg(p + 4, len, paint, true)) return false;
+        at += 4 + len;
+        return true;
+    }
+};
+
+FrameBlock playbackBlock;
+bool playingBlocks = false;
+
+struct TextStrip {
+    uint32_t width, period, right, packed;
+    uint8_t bg[(DisplayWidth + DisplayHeight - 1) * 3];
+    std::unique_ptr<uint8_t, decltype(&free)> rgba{nullptr, free};
+    int glyphLeft, glyphRight, glyphTop, glyphBottom;
+    int previousOffset;
+    bool needsBackground = true;
+
+    bool load(File& file) {
+        uint32_t header[4];
+        if (file.read(reinterpret_cast<uint8_t*>(header), sizeof(header)) != sizeof(header)) return false;
+        width = header[0]; period = header[1]; right = header[2]; packed = header[3];
+        if (width < 8 || width > 4096 || right > 1 || period < 1000 || period > 30000 ||
+            !packed || file.read(bg, sizeof(bg)) != sizeof(bg) || packed >= file.size() - file.position())
+            return false;
+        const size_t size = width * DisplayHeight * 4;
+        rgba.reset(static_cast<uint8_t*>(ps_malloc(size)));
+        if (!rgba || !inflateBytes(file, packed, rgba.get(), size)) return false;
+        glyphLeft = width;
+        glyphRight = 0;
+        glyphTop = DisplayHeight;
+        glyphBottom = 0;
+        for (unsigned y = 0; y < DisplayHeight; ++y) {
+            const auto* alpha = rgba.get() + width * y * 4 + 3;
+            for (unsigned x = 0; x < width; ++x) {
+                if (!alpha[x * 4]) continue;
+                glyphLeft = std::min(glyphLeft, int(x));
+                glyphRight = std::max(glyphRight, int(x) + 1);
+                glyphTop = std::min(glyphTop, int(y));
+                glyphBottom = std::max(glyphBottom, int(y) + 1);
+            }
+        }
+        needsBackground = true;
+        return true;
+    }
+
+    void drawRegion(int left, int top, int endX, int endY, int offset) {
+        if (left >= endX || top >= endY) return;
+        auto* pixel = decodedFrame;
+        for (int y = top; y < endY; ++y) {
+            for (int x = left; x < endX; ++x) {
+                const auto* b = bg + (x + y) * 3;
+                const int sx = x - offset;
+                const auto* fg = sx >= 0 && unsigned(sx) < width ? rgba.get() + (width * y + sx) * 4 : nullptr;
+                if (fg && fg[3]) {
+                    const unsigned alpha = fg[3];
+                    auto blend = [&](int c){ return (fg[c]*alpha + b[c]*(255-alpha) + 127)/255; };
+                    *pixel++ = display.color565(blend(0), blend(1), blend(2));
+                } else *pixel++ = display.color565(b[0], b[1], b[2]);
+            }
+        }
+        display.pushImage(left, top, endX - left, endY - top, decodedFrame);
+    }
+
+    bool draw() {
+        if (!decodedFrame) return false;
+        const uint32_t now = millis();
+        const uint32_t phase = (now - shownSince) % period;
+        const uint32_t travel = DisplayWidth + width - 8;
+        const int offset = int(DisplayWidth) - 4 - int(travel * (right ? period - phase : phase) / period);
+        if (needsBackground) {
+            drawRegion(0, 0, DisplayWidth, DisplayHeight, offset);
+            needsBackground = false;
+        } else if (offset != previousOffset && glyphLeft < glyphRight) {
+            const int oldLeft = constrain(previousOffset + glyphLeft, 0, int(DisplayWidth));
+            const int oldRight = constrain(previousOffset + glyphRight, 0, int(DisplayWidth));
+            const int newLeft = constrain(offset + glyphLeft, 0, int(DisplayWidth));
+            const int newRight = constrain(offset + glyphRight, 0, int(DisplayWidth));
+            if (oldRight <= newLeft || newRight <= oldLeft) {
+                drawRegion(oldLeft, glyphTop, oldRight, glyphBottom, offset);
+                drawRegion(newLeft, glyphTop, newRight, glyphBottom, offset);
+            } else {
+                drawRegion(std::min(oldLeft, newLeft), glyphTop, std::max(oldRight, newRight), glyphBottom, offset);
+            }
+        }
+        previousOffset = offset;
+        if (glyphLeft < glyphRight) {
+            paintPending = true;
+            nextDraw = now + std::max<uint32_t>(40, period / travel);
+        }
+        return true;
+    }
+};
+TextStrip scrollText;
+
+bool validBlocks(File& file) {
+    FrameBlock block;
+    unsigned count = 0;
+    while (file.position() < file.size()) {
+        if (!block.load(file)) return false;
+        while (block.at < block.end) {
+            uint16_t duration;
+            if (++count > MaxMediaFrames || !block.frame(false, duration)) return false;
+            delay(1);
+        }
+    }
+    return count > 0;
+}
+
+bool validMedia(File& file) {
+    char magic[CardMagicBytes];
+    if (!file || file.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return false;
+    if (!memcmp(magic, "DHR1", sizeof(magic))) {
+        if (file.size() <= CardMagicBytes + RawCardBytes ||
+            file.size() > CardMagicBytes + RawCardBytes + MaxJpegBytes ||
+            !file.seek(CardMagicBytes + RawCardBytes)) return false;
+        size_t length = file.size() - file.position();
+        return file.read(jpegBytes, length) == length && decodeCardJpeg(jpegBytes, length, false);
+    }
+    if (!memcmp(magic, "DHZ1", sizeof(magic))) {
+        if (!inflateCard(file, compressedImageSize(file))) return false;
+        const size_t length = file.size() - file.position();
+        return length <= MaxJpegBytes && file.read(jpegBytes, length) == length &&
+            decodeCardJpeg(jpegBytes, length, false);
+    }
+    if (!memcmp(magic, "DHB1", sizeof(magic))) return validBlocks(file);
+    if (!memcmp(magic, "DHT1", sizeof(magic))) {
+        TextStrip strip;
+        if (!strip.load(file)) return false;
+        const size_t size = file.size() - file.position();
+        return size <= MaxJpegBytes && file.read(jpegBytes,size) == size && decodeCardJpeg(jpegBytes,size,false);
+    }
+    if (memcmp(magic, "DHC1", sizeof(magic))) return false;
+    unsigned frames = 0;
+    while (file.position() < file.size()) {
+        uint16_t length, duration;
+        if (++frames > MaxMediaFrames || !mediaFrame(file, length, duration) ||
+            file.read(jpegBytes, length) != length || !decodeCardJpeg(jpegBytes, length, false)) return false;
+        delay(1);
+    }
+    return frames > 0;
+}
+
+bool paintRawCard() {
+    // ESP32-S3 stores uint16_t in little-endian order, as does the media file.
+    constexpr unsigned RowsPerBlock = 4;
+    static uint16_t colors[DisplayWidth * RowsPerBlock];
+    display.startWrite();
+    for (unsigned y = 0; y < DisplayHeight; y += RowsPerBlock) {
+        const unsigned rows = std::min(RowsPerBlock, DisplayHeight - y);
+        const size_t bytes = rows * DisplayWidth * sizeof(uint16_t);
+        if (playingMedia.read(reinterpret_cast<uint8_t*>(colors), bytes) != bytes) {
+            display.endWrite();
+            return false;
+        }
+        display.pushImage(0, y, DisplayWidth, rows, colors);
+    }
+    display.endWrite();
+    return true;
+}
+
+bool paintMediaFrame(const char* id) {
+    if (!playingMedia) {
+        String path = mediaPath(id);
+        if (path.isEmpty()) return false;
+        playingMedia = LittleFS.open(path, "r");
+        char magic[CardMagicBytes];
+        if (!playingMedia || playingMedia.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return false;
+        if (!memcmp(magic, "DHT1", sizeof(magic))) {
+            if (!scrollText.load(playingMedia)) { scrollText.rgba.reset(); return false; }
+            return scrollText.draw();
+        }
+        if (!memcmp(magic, "DHZ1", sizeof(magic))) {
+            const bool ok = inflateCard(playingMedia, compressedImageSize(playingMedia));
+            playingMedia.close();
+            if (ok) display.pushImage(0, 0, DisplayWidth, DisplayHeight, decodedFrame);
+            return ok;
+        }
+        playingRaw = !memcmp(magic, "DHR1", sizeof(magic));
+        playingBlocks = !memcmp(magic, "DHB1", sizeof(magic));
+        playbackBlock.at = playbackBlock.end = 0;
+        if (!playingRaw && !playingBlocks && memcmp(magic, "DHC1", sizeof(magic))) return false;
+    }
+    if (scrollText.rgba) return scrollText.draw();
+    if (playingBlocks) {
+        const uint32_t started = millis();
+        if (playbackBlock.at == playbackBlock.end) {
+            if (playingMedia.position() == playingMedia.size() && !playingMedia.seek(CardMagicBytes)) return false;
+            if (!playbackBlock.load(playingMedia)) return false;
+        }
+        uint16_t duration;
+        if (!playbackBlock.frame(true, duration)) return false;
+        paintPending = true;
+        nextDraw = started + duration;
+        return true;
+    }
+    if (playingRaw) {
+        bool success = paintRawCard();
+        playingMedia.close();
+        return success;
+    }
+    if (playingMedia.position() == playingMedia.size() && !playingMedia.seek(CardMagicBytes)) return false;
+    uint16_t length, duration;
+    if (!mediaFrame(playingMedia, length, duration)) return false;
+    const bool animated = playingMedia.size() > 8u + length;
+    uint32_t started = millis();
+    if (playingMedia.read(jpegBytes, length) != length ||
+        !decodeCardJpeg(jpegBytes, length, true, animated)) return false;
+    if (animated) {
+        paintPending = true;
+        nextDraw = started + duration;
+    }
+    return true;
+}
+
 bool validStatus(JsonVariantConst source) {
     auto text = source["statusText"];
     if (!text.is<const char*>() || strlen(text.as<const char*>()) > 120) return false;
+    if (source.containsKey("preset"))
+        return !source.containsKey("media") && !source.containsKey("frames") && !source.containsKey("jpeg") &&
+               findPreset(source["preset"].as<const char*>());
+    if (source.containsKey("media")) {
+        const String path = mediaPath(source["media"].as<const char*>());
+        return !source.containsKey("frames") && !source.containsKey("jpeg") &&
+            !path.isEmpty() && filesystem && LittleFS.exists(path);
+    }
+    if (source.containsKey("jpeg")) {
+        return !source.containsKey("frames") && readCardImage(source["jpeg"].as<const char*>(), false);
+    }
     if (!source.containsKey("frames")) return true;
     auto frames = source["frames"].as<JsonArrayConst>();
     if (frames.isNull() || frames.size() < 1 || frames.size() > 8) return false;
@@ -68,9 +711,25 @@ bool save(const DynamicJsonDocument& state, const char* path) {
     if (!filesystem) return false;
     File file = LittleFS.open("/write.tmp", "w");
     if (!file) return false;
-    size_t bytes = serializeJson(state, file);
+    const size_t expected = measureJson(state);
+    const size_t bytes = serializeJson(state, file);
     file.close();
-    return bytes == measureJson(state) && LittleFS.rename("/write.tmp", path);
+    bool complete = false;
+    if (bytes == expected) {
+        File check = LittleFS.open("/write.tmp", "r");
+        complete = check && check.size() == expected;
+    }
+    if (complete && LittleFS.rename("/write.tmp", path)) return true;
+    LittleFS.remove("/write.tmp");
+    Serial.printf("Save failed: %s (%u/%u bytes, %u/%u storage)\n",
+        path, unsigned(bytes), unsigned(expected), unsigned(LittleFS.usedBytes()), unsigned(LittleFS.totalBytes()));
+    return false;
+}
+
+size_t mediaBudget() {
+    if (!filesystem) return 0;
+    const size_t total = LittleFS.totalBytes(), used = LittleFS.usedBytes();
+    return total > used + CatalogReserve ? std::min<size_t>(MaxMediaBytes, total - used - CatalogReserve) : 0;
 }
 
 bool readState(DynamicJsonDocument& state, const char* path) {
@@ -79,15 +738,323 @@ bool readState(DynamicJsonDocument& state, const char* path) {
     return file && !deserializeJson(state, file);
 }
 
-void wakeScreen(uint32_t duration = ShowMs) {
-    screenEnd = millis() + duration;
-    screen = true;
+void wakeScreen() {
+    scrollText.needsBackground = true;
+    paintPending = true;
     nextDraw = millis();
-    digitalWrite(Backlight, HIGH);
 }
 
-void draw() {
-    if (!screen || !due(showAt) || !due(nextDraw)) return;
+void applyBrightness() {
+    // Reset the 16-step backlight driver to a known level, then step down.
+    digitalWrite(Backlight, LOW);
+    delay(3);
+    digitalWrite(Backlight, HIGH);
+    delayMicroseconds(30);
+    for (int level = 16; level > brightness; --level) {
+        digitalWrite(Backlight, LOW);
+        digitalWrite(Backlight, HIGH);
+    }
+}
+
+unsigned readBatteryMillivolts() {
+    uint32_t sum = 0;
+    constexpr unsigned Samples = 16;
+    unsigned lowest = UINT32_MAX, highest = 0;
+    for (unsigned sample = 0; sample < Samples; ++sample) {
+        const unsigned reading = analogReadMilliVolts(BatteryAdc);
+        sum += reading;
+        lowest = std::min(lowest, reading);
+        highest = std::max(highest, reading);
+    }
+    return (sum - lowest - highest) * 2 / (Samples - 2);
+}
+
+bool batteryInRange(unsigned millivolts) {
+    return millivolts >= 3000 && millivolts <= 4300;
+}
+
+unsigned batteryPercent(unsigned millivolts) {
+    struct Level { unsigned millivolts, percent; };
+    const unsigned fullMv = batteryCalibration.fullMv ? batteryCalibration.fullMv : DefaultFullMv;
+    const Level levels[] = {{3300, 1}, {3550, 10}, {3700, 25}, {3800, 55},
+                            {3900, 75}, {(3900 + fullMv) / 2, 90}, {fullMv, 100}};
+    if (millivolts <= levels[0].millivolts) return levels[0].percent;
+    for (unsigned i = 1; i < sizeof(levels) / sizeof(levels[0]); ++i) {
+        const auto low = levels[i - 1], high = levels[i];
+        if (millivolts < high.millivolts)
+            return low.percent + (millivolts - low.millivolts) *
+                (high.percent - low.percent) / (high.millivolts - low.millivolts);
+    }
+    return 100;
+}
+
+float filteredBatteryMv = 0;
+uint32_t lastBatterySample = 0;
+
+bool validFullSample(unsigned mv) {
+    return mv >= MinimumFullSampleMv && mv <= MaximumFullSampleMv;
+}
+
+void learnBatteryTop(unsigned mv) {
+    constexpr unsigned MatchMv = 25;
+    constexpr unsigned UpdateMarginMv = 10;
+    if (!validFullSample(mv) || (batteryCalibration.fullMv && mv <= batteryCalibration.fullMv + UpdateMarginMv))
+        return;
+    auto next = batteryCalibration;
+    if (next.votes && mv + MatchMv < next.candidateMv) return;
+    if (!next.votes || mv > next.candidateMv + MatchMv || next.brightnessStep != brightness) {
+        next.candidateMv = mv;
+        next.votes = 1;
+        next.brightnessStep = brightness;
+    } else {
+        ++next.votes;
+        next.candidateMv = (next.candidateMv * (next.votes - 1) + mv + next.votes / 2) / next.votes;
+    }
+    if (next.votes >= BatteryLearningVotes) {
+        next.fullMv = next.candidateMv;
+        next.candidateMv = 0;
+        next.votes = 0;
+        next.brightnessStep = 0;
+    }
+    if (settings.putBytes(BatteryCalibrationKey, &next, sizeof(next)) == sizeof(next)) {
+        if (next.fullMv != batteryCalibration.fullMv) filteredBatteryMv = 0;
+        batteryCalibration = next;
+    }
+}
+
+int estimatedBatteryPercent(unsigned millivolts, bool fresh = false) {
+    constexpr uint32_t FilterMs = 120000;
+    const uint32_t now = millis();
+    const uint32_t elapsed = now - lastBatterySample;
+    lastBatterySample = now;
+    if (usbHostActive || !batteryInRange(millivolts)) {
+        filteredBatteryMv = 0;
+        return -1;
+    }
+    if (fresh || filteredBatteryMv == 0 || elapsed >= 5 * FilterMs || millivolts <= 3300) {
+        filteredBatteryMv = millivolts;
+    } else {
+        filteredBatteryMv += (millivolts - filteredBatteryMv) * elapsed / (FilterMs + elapsed);
+    }
+    return batteryPercent(static_cast<unsigned>(filteredBatteryMv + 0.5f));
+}
+
+const char* batteryCardType() {
+    const char* kind = confirmed["studio"]["kind"] | "";
+    const char* type = confirmed["studio"]["mediaType"] | "";
+    if (!strcmp(type, "gif")) return "gif";
+    if (!strcmp(type, "video")) return "video";
+    if (!strcmp(type, "pixel_animation")) return "pixel_animation";
+    if (const char* preset = confirmed["preset"].as<const char*>()) {
+        return !strcmp(preset, "1003739835729474024") || !strcmp(preset, "1136173812271717257") ||
+            !strcmp(preset, "454511787391944150") ? "gif" : "video";
+    }
+    if (const char* media = confirmed["media"].as<const char*>()) {
+        File card = LittleFS.open(mediaPath(media), FILE_READ);
+        char magic[CardMagicBytes];
+        if (card && card.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) == sizeof(magic)) {
+            if (!memcmp(magic, "DHR1", sizeof(magic)) || !memcmp(magic, "DHZ1", sizeof(magic)))
+                return !strcmp(kind, "text") ? "text" : "image";
+            if (!memcmp(magic, "DHC1", sizeof(magic))) {
+                uint16_t length, duration;
+                if (mediaFrame(card, length, duration) && card.position() + length == card.size())
+                    return !strcmp(kind, "text") ? "text" : "image";
+                return !strcmp(kind, "text") ? "moving_text" : "animation_unknown";
+            }
+            if (!memcmp(magic, "DHB1", sizeof(magic)))
+                return !strcmp(kind, "text") ? "moving_text" : "animation_unknown";
+            if (!memcmp(magic, "DHT1", sizeof(magic))) return "moving_text";
+        }
+        return "unknown";
+    }
+    if (confirmed.containsKey("frames")) return "pixel_animation";
+    if (confirmed.containsKey("jpeg")) return "image";
+    return "text";
+}
+
+struct BatteryReading {
+    unsigned millivolts;
+    int percent;
+    const char* quality;
+};
+
+bool recordBattery(const char* event, const BatteryReading& reading, bool charge = false, unsigned reservedRows = 0) {
+    if (!filesystem) return false;
+    const size_t total = LittleFS.totalBytes(), used = LittleFS.usedBytes();
+    if (total <= used + CatalogReserve) return false;
+    const char* path = charge ? ChargeLogPath : BatteryLogPath;
+    File log = LittleFS.open(path, FILE_APPEND);
+    if (!log) return false;
+    const size_t before = log.size();
+    constexpr auto Header = "run,elapsed_s,event,millivolts,estimated_percent,quality,brightness_step,wifi,side,card,card_type,chip_temp_c";
+    constexpr auto ChargeColumns = ",charge_duration_s,delta_mv,mv_per_hour";
+    const char* card = confirmed["preset"] | (confirmed["media"] | (confirmed.containsKey("frames") ? "frames" : "text_or_image"));
+    const float temperature = temperatureRead();
+    char temp[16] = {};
+    if (isfinite(temperature) && temperature >= -40 && temperature <= 125)
+        snprintf(temp, sizeof(temp), "%.1f", temperature);
+    char row[180];
+    const uint32_t elapsed = charge && !strcmp(event, "charge_end") ? chargeSeconds : (millis() - batteryRunStart) / 1000;
+    int length = snprintf(row, sizeof(row), "%08lx,%lu,%s,%u,%d,%s,%u,%d,%s,%s,%s,%s",
+        static_cast<unsigned long>(batteryRun), static_cast<unsigned long>(elapsed),
+        event, reading.millivolts, reading.percent, reading.quality,
+        unsigned(brightness), radio, rightSide ? "right" : "left", card, batteryCardType(), temp);
+    if (length <= 0 || length >= sizeof(row)) return false;
+    if (charge && !strcmp(event, "charge_after") && chargeSeconds) {
+        const int delta = int(reading.millivolts) - int(chargeStartMv);
+        const int rate = lround(double(delta) * 3600 / chargeSeconds);
+        length += snprintf(row + length, sizeof(row) - length, ",%lu,%d,%d",
+            static_cast<unsigned long>(chargeSeconds), delta, rate);
+    } else if (charge) {
+        length += snprintf(row + length, sizeof(row) - length, ",,,");
+    }
+    const size_t headerBytes = before ? 0 : strlen(Header) + (charge ? strlen(ChargeColumns) : 0) + 1;
+    if (length >= sizeof(row) ||
+        before + headerBytes + length + 1 + reservedRows * sizeof(row) > BatteryLogLimit) return false;
+    row[length++] = '\n';
+    if (headerBytes &&
+        (log.print(Header) != strlen(Header) || (charge && log.print(ChargeColumns) != strlen(ChargeColumns)) ||
+         log.write('\n') != 1)) return false;
+    if (log.write(reinterpret_cast<const uint8_t*>(row), length) != size_t(length)) return false;
+    log.close();
+    File check = LittleFS.open(path, FILE_READ);
+    return check && check.size() == before + headerBytes + length;
+}
+
+bool recordBattery(const char* event) {
+    const unsigned mv = readBatteryMillivolts();
+    const char* quality = usbHostActive ? "usb_host" : batteryInRange(mv) ? "in_range" : "out_of_range";
+    return recordBattery(event, {mv, estimatedBatteryPercent(mv), quality});
+}
+
+void drawStatusBadge(const char* label, uint16_t color, int top) {
+    const int left = display.width() - 44;
+    display.fillRoundRect(left, top, 40, 18, 4, TFT_BLACK);
+    display.fillCircle(left + 7, top + 9, 3, color);
+    display.setTextDatum(ML_DATUM);
+    display.setTextColor(TFT_WHITE, TFT_BLACK);
+    display.drawString(label, left + 13, top + 9, 2);
+}
+
+void drawStatusBadges() {
+    if (batteryLogging) drawStatusBadge("REC", TFT_RED, display.height() - 22);
+    if (chargeTest != ChargeTest::Idle) drawStatusBadge("TST", TFT_GREEN, display.height() - 22);
+    if (maintenance::isInternetSharing()) drawStatusBadge("NET", TFT_CYAN, 4);
+}
+
+void showBatteryMessage(const char* message) {
+    batteryVisible = true;
+    batteryUntil = millis() + BatteryShowMs;
+    display.fillScreen(TFT_BLACK);
+    display.setTextDatum(MC_DATUM);
+    display.setTextColor(TFT_WHITE, TFT_BLACK);
+    display.drawString(message, 160, 85, 4);
+    drawStatusBadges();
+}
+
+void toggleBatteryLog() {
+    if (chargeTest != ChargeTest::Idle) return showBatteryMessage("Finish charge test first");
+    bool ok;
+    if (batteryLogging) {
+        ok = recordBattery("stop");
+        batteryLogging = false;
+    } else {
+        batteryRun = esp_random();
+        batteryRunStart = millis();
+        nextBatterySample = batteryRunStart + BatteryLogInterval;
+        ok = recordBattery("start");
+        batteryLogging = ok;
+    }
+    showBatteryMessage(ok ? (batteryLogging ? "Battery log started" : "Battery log saved")
+                          : "Battery log unavailable");
+}
+
+void advanceChargeTest() {
+    if (batteryLogging) return showBatteryMessage("Stop REC first");
+    if (chargeTest == ChargeTest::Timing) {
+        chargeSeconds = (millis() - batteryRunStart) / 1000;
+        if (!recordBattery("charge_end", {0, -1, "marker_only"}, true))
+            return showBatteryMessage("Battery log unavailable");
+        chargeTest = ChargeTest::FinalReading;
+        return showBatteryMessage("Unplug USB, then 2 taps");
+    }
+    const unsigned mv = readBatteryMillivolts();
+    if (usbHostActive || !batteryInRange(mv))
+        return showBatteryMessage("Unplug USB, then retry");
+    const BatteryReading reading{mv, static_cast<int>(batteryPercent(mv)), "in_range"};
+    if (chargeTest == ChargeTest::FinalReading) {
+        if (!recordBattery("charge_after", reading, true))
+            return showBatteryMessage("Battery log unavailable");
+        estimatedBatteryPercent(mv, true);
+        chargeTest = ChargeTest::Idle;
+        return showBatteryMessage("Charge test saved");
+    }
+    batteryRun = esp_random();
+    batteryRunStart = millis();
+    chargeStartMv = mv;
+    chargeSeconds = 0;
+    if (!recordBattery("charge_start", reading, true, 2))
+        return showBatteryMessage("Battery log unavailable");
+    chargeTest = ChargeTest::Timing;
+    showBatteryMessage("Connect the charger");
+}
+
+unsigned showBattery() {
+    const unsigned millivolts = readBatteryMillivolts();
+    const int percent = estimatedBatteryPercent(millivolts);
+    const bool usable = percent >= 0;
+    const uint16_t accent = display.color565(180, 164, 255);
+
+    batteryUntil = millis() + BatteryShowMs;
+    batteryVisible = true;
+    display.fillScreen(TFT_BLACK);
+    display.drawRoundRect(86, 36, 142, 64, 9, accent);
+    display.fillRoundRect(230, 53, 7, 30, 3, accent);
+    for (unsigned bar = 0; bar < 5; ++bar) {
+        const uint16_t color = usable && percent > int(20 * bar) ? accent : TFT_DARKGREY;
+        display.fillRoundRect(94 + 26 * bar, 44, 22, 48, 3, color);
+    }
+    char label[24];
+    if (usable) {
+        if (percent < 5) snprintf(label, sizeof(label), "<5%%");
+        else if (percent > 95 && percent < 100) snprintf(label, sizeof(label), ">95%%");
+        else snprintf(label, sizeof(label), "~%d%%", ((percent + 2) / 5) * 5);
+    } else snprintf(label, sizeof(label), "Battery unavailable");
+    display.setTextDatum(MC_DATUM);
+    display.setTextColor(TFT_WHITE, TFT_BLACK);
+    display.drawString(label, 160, 127, usable ? 4 : 2);
+    display.setTextColor(accent, TFT_BLACK);
+    if (usable) {
+        snprintf(label, sizeof(label), "%u.%02u V", millivolts / 1000, millivolts % 1000 / 10);
+        display.drawString(label, 160, 151, 2);
+    } else {
+        display.drawString("Try with USB disconnected", 160, 148, 2);
+    }
+    drawStatusBadges();
+    return millivolts;
+}
+
+void drawScreenContents() {
+    if (wifiDetailsVisible) {
+        display.fillScreen(TFT_BLACK);
+        display.setTextDatum(MC_DATUM);
+        display.setTextColor(TFT_WHITE, TFT_BLACK);
+        display.drawString(network, display.width() / 2, 41, 4);
+        display.drawString("Wi-Fi password", display.width() / 2, 82, 2);
+        display.drawString(wifiPassword, display.width() / 2, 115, 2);
+        display.drawString("192.168.4.1", display.width() / 2, 147, 2);
+        return;
+    }
+    if (const char* preset = confirmed["preset"].as<const char*>()) {
+        if (drawPreset(preset, videoProfiling && !usbHostActive && !radio ? &liveVideoTiming : nullptr)) return;
+        releaseDisplayDma();
+    }
+    if (const char* media = confirmed["media"].as<const char*>()) {
+        if (paintMediaFrame(media)) return;
+        playingMedia.close();
+        releaseDisplayDma();
+    }
+    if (confirmed.containsKey("jpeg") && readCardImage(confirmed["jpeg"].as<const char*>(), true)) return;
     auto frames = confirmed["frames"].as<JsonArrayConst>();
     if (!frames.isNull() && frames.size()) {
         unsigned period = confirmed["frameMs"] | 200;
@@ -104,21 +1071,23 @@ void draw() {
             }
             display.endWrite();
         }
-        nextDraw = millis() + (frames.size() == 1 ? ShowMs : 35);
+        if (frames.size() > 1) {
+            paintPending = true;
+            nextDraw = millis() + period - (millis() - shownSince) % period;
+        }
         return;
     }
 
     display.fillScreen(TFT_BLACK);
     if (strcmp(confirmed["statusText"] | "", "DigitalHairClip") == 0) {
-        constexpr uint16_t Lavender = 0xB53F;
-        constexpr uint16_t Midnight = 0x10A6;
-        display.fillScreen(Midnight);
-        display.drawRoundRect(18, 20, 284, 130, 20, Lavender);
-        display.fillRoundRect(143, 38, 34, 5, 2, Lavender);
+        constexpr auto Title = "Digital HairClip";
         display.setTextDatum(MC_DATUM);
-        display.setTextColor(TFT_WHITE, Midnight);
-        display.drawString("Digital HairClip", 160, 92, 4);
-        nextDraw = millis() + ShowMs;
+        display.setTextColor(TFT_WHITE, TFT_BLACK);
+        if (display.textWidth(Title, 4) * 2 <= display.width() - 24) {
+            display.setTextSize(2);
+        }
+        display.drawString(Title, display.width() / 2, display.height() / 2, 4);
+        display.setTextSize(1);
         return;
     }
     textCanvas.clearBuffer();
@@ -156,7 +1125,22 @@ void draw() {
         }
     }
     display.endWrite();
-    nextDraw = millis() + ShowMs;
+}
+
+void draw() {
+    if (batteryVisible) {
+        if (!due(batteryUntil)) return;
+        batteryVisible = false;
+        wakeScreen();
+    }
+    if (wifiDetailsVisible && due(wifiDetailsUntil)) {
+        wifiDetailsVisible = false;
+        wakeScreen();
+    }
+    if (!paintPending || !due(nextDraw)) return;
+    paintPending = false;
+    drawScreenContents();
+    drawStatusBadges();
 }
 
 void reply(int code, const JsonDocument& doc) {
@@ -170,6 +1154,27 @@ void state(int code = 200) {
     StaticJsonDocument<512> response;
     response["statusText"] = confirmed["statusText"];
     response["mode"] = moods ? "moods" : "normal";
+    response["side"] = rightSide ? "right" : "left";
+    response["brightness"] = brightness;
+    response["batteryLogging"] = batteryLogging;
+    response["batteryTopMv"] = batteryCalibration.fullMv;
+    response["batteryTopSamples"] = batteryCalibration.votes;
+    response["chargeTest"] = chargeTest != ChargeTest::Idle;
+    if (filesystem) {
+        response["batteryLog"] = LittleFS.exists(BatteryLogPath);
+        response["chargeLog"] = LittleFS.exists(ChargeLogPath);
+        response["previousBatteryLog"] = LittleFS.exists(PreviousBatteryLogPath);
+        response["batteryLogV2"] = LittleFS.exists(BatteryLogV2Path);
+        JsonObject storage = response.createNestedObject("storage");
+        storage["usedBytes"] = LittleFS.usedBytes();
+        storage["totalBytes"] = LittleFS.totalBytes();
+        storage["uploadBytes"] = mediaBudget();
+    }
+    multi_heap_info_t heap{};
+    heap_caps_get_info(&heap, MALLOC_CAP_INTERNAL);
+    JsonObject ram = response.createNestedObject("ram");
+    ram["totalBytes"] = heap.total_allocated_bytes + heap.total_free_bytes;
+    ram["usedBytes"] = heap.total_allocated_bytes;
     reply(code, response);
 }
 
@@ -188,12 +1193,20 @@ bool editor() {
 void stopRadio() {
     if (!radio) return;
     server.stop();
+    maintenance::reset();
     WiFi.mode(WIFI_OFF);
     radio = false;
+    wifiDetailsVisible = false;
+    wakeScreen();
 }
 
+void collectUnusedMedia();
+
 void startRadio() {
-    WiFi.mode(WIFI_AP);
+    setDisplayCpuSpeed(240);
+    collectUnusedMedia();
+    WiFi.mode(WIFI_AP_STA);
+    maintenance::prepareInternetSharing();
     if (!WiFi.softAP(network.c_str(), wifiPassword.c_str(), 1, false, 2)) {
         WiFi.mode(WIFI_OFF);
         return;
@@ -203,11 +1216,22 @@ void startRadio() {
     server.begin();
     Serial.println("Editor: http://192.168.4.1/");
     wakeScreen();
+    wifiDetailsUntil = millis() + WifiDetailsMs;
+    wifiDetailsVisible = true;
 }
 
 void showStatus(JsonVariantConst status) {
+    releaseDisplayDma();
+    if (presetVideo) {
+        plm_video_destroy(presetVideo);
+        presetVideo = nullptr;
+    }
+    playingMedia.close();
+    playbackBlock.bytes.reset();
+    scrollText.rgba.reset();
     confirmed.set(status);
-    showAt = shownSince = millis();
+    shownSince = millis();
+    wifiDetailsVisible = false;
     wakeScreen();
 }
 
@@ -221,6 +1245,185 @@ const char* pinPath() {
 
 const char* defaultPath() {
     return moods ? "/current-moods.json" : "/confirmed.json";
+}
+
+struct CardSlot {
+    const char* name;
+    const char* path;
+    bool moodMode;
+};
+
+constexpr CardSlot CardSlots[] = {
+    {"normal", "/confirmed.json", false},
+    {"moods", "/current-moods.json", true},
+    {"pin-normal", "/pin-normal.json", false},
+    {"pin-moods", "/pin-moods.json", true}
+};
+
+String cardRevision(JsonVariantConst card) {
+    String json;
+    serializeJson(card, json);
+    MD5Builder hash;
+    hash.begin();
+    hash.add(json);
+    hash.calculate();
+    return hash.toString();
+}
+
+void deviceCards() {
+    if (!editor()) return;
+    if (!filesystem) return error(503, "storage_unavailable");
+    DynamicJsonDocument doc(8192);
+    auto rows = doc.createNestedArray("cards");
+    auto add = [&](const char* slot, JsonVariantConst card, bool removable) {
+        auto row = rows.createNestedObject();
+        row["slot"] = slot;
+        row["text"] = card["statusText"] | "";
+        row["name"] = card["studio"]["name"] | "";
+        if (removable) row["revision"] = cardRevision(card);
+        if (const char* preset = card["preset"].as<const char*>()) row["preset"] = preset;
+        const char* media = card["media"] | "";
+        String path = mediaPath(media);
+        if (!path.isEmpty()) {
+            row["media"] = media;
+            File file = LittleFS.open(path, "r");
+            if (file) row["bytes"] = file.size();
+        } else if (const char* jpeg = card["jpeg"].as<const char*>()) {
+            row["bytes"] = strlen(jpeg);
+        }
+    };
+    add("active", confirmed.as<JsonVariantConst>(), false);
+    DynamicJsonDocument saved(DocumentBytes);
+    for (const auto& slot : CardSlots) {
+        if (LittleFS.exists(slot.path) && readState(saved, slot.path) && saved.is<JsonObject>())
+            add(slot.name, saved.as<JsonVariantConst>(), true);
+    }
+    auto files = doc.createNestedArray("files");
+    File root = LittleFS.open("/");
+    for (File file = root.openNextFile(); file; file = root.openNextFile()) {
+        String path = file.path();
+        if (path.length() == 42 && path.startsWith("/card-") && path.endsWith(".dhc")) {
+            if (files.size() == 40) { doc["moreFiles"] = true; break; }
+            auto item = files.createNestedObject();
+            item["id"] = path.substring(6, 38);
+            item["bytes"] = file.size();
+        }
+    }
+    reply(200, doc);
+}
+
+bool referencedMedia(std::vector<String>& retained) {
+    auto keep = [&retained](JsonVariantConst status) {
+        String path = mediaPath(status["media"].as<const char*>());
+        if (!path.isEmpty()) retained.push_back(path);
+        const char* pin = status["preset"] | "";
+        if (!*pin) pin = status["studio"]["pin"] | "";
+        if (*pin) retained.push_back(String("/media/pin-") + pin + ".");
+    };
+    keep(confirmed.as<JsonVariantConst>());
+    DynamicJsonDocument doc(DocumentBytes);
+    const char* saved[] = {"/confirmed.json", "/current-moods.json", "/pin-normal.json",
+        "/pin-moods.json", "/statuses.json", "/moods.json", "/library.json"};
+    for (const char* path : saved) {
+        if (!LittleFS.exists(path)) continue;
+        if (!readState(doc, path)) return false;
+        if (doc.is<JsonArray>()) {
+            for (auto entry : doc.as<JsonArrayConst>()) keep(entry);
+        } else keep(doc.as<JsonVariantConst>());
+    }
+    return true;
+}
+
+void releaseLibraryFiles(const std::vector<String>& retained) {
+    for (const auto& asset : EditorAssets) {
+        String path = asset.path;
+        String group = path.substring(0, path.lastIndexOf('.') + 1);
+        if (std::find(retained.begin(), retained.end(), group) == retained.end() && LittleFS.exists(path))
+            LittleFS.remove(path);
+    }
+}
+
+void collectUnusedMedia() {
+    if (!filesystem) return;
+    std::vector<String> retained;
+    if (!referencedMedia(retained)) return;
+    File root = LittleFS.open("/");
+    std::vector<String> removable;
+    for (File file = root.openNextFile(); file; file = root.openNextFile()) {
+        String path = file.path();
+        if (path.startsWith("/card-") && path.endsWith(".dhc") &&
+            std::find(retained.begin(), retained.end(), path) == retained.end()) removable.push_back(path);
+    }
+    root.close();
+    if (LittleFS.exists("/library.json")) releaseLibraryFiles(retained);
+    for (const String& path : removable) LittleFS.remove(path);
+    LittleFS.remove("/media-upload.tmp");
+}
+
+void loadStart();
+
+void deleteDeviceCard() {
+    if (!editor()) return;
+    if (!filesystem) return error(503, "storage_unavailable");
+    if (maintenance::busy()) return error(409, "update_in_progress");
+    if (server.header("Content-Type") != "application/json") return error(415, "json_required");
+    StaticJsonDocument<192> input;
+    if (deserializeJson(input, server.arg("plain"))) return error(400, "invalid_request");
+    const char* name = input["slot"] | "";
+    const char* revision = input["revision"] | "";
+    for (const auto& slot : CardSlots) {
+        if (strcmp(name, slot.name)) continue;
+        DynamicJsonDocument saved(DocumentBytes);
+        if (!LittleFS.exists(slot.path) || !readState(saved, slot.path) ||
+            cardRevision(saved.as<JsonVariantConst>()) != revision)
+            return error(409, "card_changed");
+        const String media = mediaPath(saved["media"].as<const char*>());
+        const bool isActive = moods == slot.moodMode && cardRevision(confirmed.as<JsonVariantConst>()) == revision;
+        if (!LittleFS.remove(slot.path)) return error(507, "storage_write_failed");
+        if (isActive) loadStart();
+        std::vector<String> retained;
+        if (!media.isEmpty() && referencedMedia(retained) &&
+            std::find(retained.begin(), retained.end(), media) == retained.end()) LittleFS.remove(media);
+        radioEnd = millis() + EditMs;
+        return state();
+    }
+    error(400, "invalid_slot");
+}
+
+void deleteDeviceMedia() {
+    if (!editor()) return;
+    if (!filesystem) return error(503, "storage_unavailable");
+    if (maintenance::busy()) return error(409, "update_in_progress");
+    if (server.header("Content-Type") != "application/json") return error(415, "json_required");
+    StaticJsonDocument<128> input;
+    if (deserializeJson(input, server.arg("plain"))) return error(400, "invalid_request");
+    const char* id = input["media"] | "";
+    const String path = mediaPath(id);
+    if (path.isEmpty() || !LittleFS.exists(path)) return error(404, "not_found");
+    const auto matches = [id](JsonVariantConst card) { return !strcmp(card["media"] | "", id); };
+    // Read all persisted references before changing any of them.
+    std::vector<String> retained;
+    if (!referencedMedia(retained)) return error(500, "catalog_unreadable");
+    DynamicJsonDocument doc(DocumentBytes);
+    for (const char* catalog : {catalogPath(false), catalogPath(true), "/library.json"}) {
+        if (!LittleFS.exists(catalog)) continue;
+        if (!readState(doc, catalog) || !doc.is<JsonArray>()) return error(500, "catalog_unreadable");
+        auto cards = doc.as<JsonArray>();
+        const size_t count = cards.size();
+        for (size_t i = count; i > 0; --i) if (matches(cards[i - 1])) cards.remove(i - 1);
+        if (cards.size() != count && !save(doc, catalog)) return error(507, "storage_write_failed");
+    }
+    for (const auto& slot : CardSlots) {
+        if (LittleFS.exists(slot.path) && readState(doc, slot.path) && matches(doc.as<JsonVariantConst>()) &&
+            !LittleFS.remove(slot.path)) return error(507, "storage_write_failed");
+    }
+    if (matches(confirmed.as<JsonVariantConst>())) loadStart();
+    retained.clear();
+    if (!referencedMedia(retained) || std::find(retained.begin(), retained.end(), path) != retained.end())
+        return error(409, "media_in_use");
+    if (!LittleFS.remove(path)) return error(507, "storage_write_failed");
+    radioEnd = millis() + EditMs;
+    state();
 }
 
 void saveStatus() {
@@ -237,39 +1440,255 @@ void saveStatus() {
     state();
 }
 
-const char Fallback[] PROGMEM = R"HTML(<!doctype html><html lang="ru"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DigitalHairClip</title><main><h1>DigitalHairClip</h1>
-<form><label>Текст <input name="status" maxlength="120" required></label>
-<button>Отправить</button></form><p role="status"></p></main>
-<script>
-const form=document.querySelector('form'), message=document.querySelector('[role=status]');
-async function refresh(){
-  const response=await fetch('/api/state');
-  if(response.ok)form.status.value=(await response.json()).statusText;
+constexpr auto MediaTemporary = "/media-upload.tmp";
+size_t uploadBudget = 0;
+
+void receiveMedia() {
+    auto& upload = server.upload();
+    if (upload.status == UPLOAD_FILE_START) {
+        incomingMedia.close();
+        uploadedMedia = "";
+        uploadedBytes = 0;
+        uploadError = !radio ? 403 : !filesystem ? 503 : 0;
+        if (upload.name != "media" || server.header("X-HairClip-Media") != "DHC1") uploadError = 400;
+        if (!uploadError) {
+            LittleFS.remove(MediaTemporary);
+            uploadBudget = mediaBudget();
+            if (!uploadBudget) {
+                uploadError = 507;
+                return;
+            }
+            incomingMedia = LittleFS.open(MediaTemporary, "w");
+            if (!incomingMedia) uploadError = 507;
+            else mediaHash.begin();
+        }
+    } else if (upload.status == UPLOAD_FILE_WRITE && !uploadError) {
+        uploadedBytes += upload.currentSize;
+        if (uploadedBytes > MaxMediaBytes) uploadError = 413;
+        else if (uploadedBytes > uploadBudget) uploadError = 507;
+        else if (incomingMedia.write(upload.buf, upload.currentSize) != upload.currentSize) uploadError = 507;
+        else mediaHash.add(upload.buf, upload.currentSize);
+    } else if (upload.status == UPLOAD_FILE_END) {
+        incomingMedia.close();
+        if (!uploadError) {
+            File check = LittleFS.open(MediaTemporary, "r");
+            if (!check || check.size() != uploadedBytes) uploadError = 507;
+            else if (!validMedia(check)) uploadError = 400;
+            check.close();
+        }
+        if (!uploadError) {
+            mediaHash.calculate();
+            String id = mediaHash.toString();
+            String path = mediaPath(id.c_str());
+            if (LittleFS.exists(path) || LittleFS.rename(MediaTemporary, path)) uploadedMedia = id;
+            else uploadError = 507;
+        }
+        LittleFS.remove(MediaTemporary);
+    } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        incomingMedia.close();
+        LittleFS.remove(MediaTemporary);
+        uploadError = 400;
+    }
 }
-let lastActivity=0;
-form.addEventListener('input',()=>{
-  if(Date.now()-lastActivity<15000)return;
-  lastActivity=Date.now();
-  fetch('/api/session/activity',{method:'POST'}).catch(()=>{});
-});
-form.onsubmit=async e=>{
-  e.preventDefault();
-  try {
-    const r=await fetch('/api/status',{method:'PUT',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({statusText:form.status.value})});
-    message.textContent=r.ok?'Сохранено на заколке':'Ошибка сохранения: '+r.status;
-  } catch { message.textContent='Нет связи с заколкой'; }
-};
-refresh().catch(()=>{});
-</script></html>)HTML";
+
+void finishMediaUpload() {
+    if (!editor()) return;
+    if (uploadError || uploadedMedia.isEmpty()) {
+        int code = uploadError ? uploadError : 400;
+        return error(code, code == 507 ? "media_storage_full" :
+            code == 413 ? "media_too_large" : "invalid_media");
+    }
+    StaticJsonDocument<96> response;
+    response["media"] = uploadedMedia;
+    uploadedMedia = "";
+    radioEnd = millis() + EditMs;
+    reply(201, response);
+}
+
+void previewMedia() {
+    if (!editor()) return;
+    const String path = mediaPath(server.arg("id").c_str());
+    if (path.isEmpty() || !filesystem) return error(404, "not_found");
+    File file = LittleFS.open(path, "r");
+    char magic[CardMagicBytes];
+    if (!file || file.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return error(404, "not_found");
+    size_t size;
+    if (!memcmp(magic, "DHR1", sizeof(magic))) {
+        if (file.size() <= CardMagicBytes + RawCardBytes ||
+            !file.seek(CardMagicBytes + RawCardBytes)) return error(404, "not_found");
+        size = file.size() - file.position();
+    } else if (!memcmp(magic, "DHZ1", sizeof(magic))) {
+        const uint32_t compressed = compressedImageSize(file);
+        if (!compressed || !file.seek(file.position() + compressed)) return error(404, "not_found");
+        size = file.size() - file.position();
+    } else if (!memcmp(magic, "DHT1", sizeof(magic))) {
+        uint32_t packed;
+        if (!file.seek(16) || file.read(reinterpret_cast<uint8_t*>(&packed), 4) != 4 ||
+            file.size() <= 20 + sizeof(scrollText.bg) || packed >= file.size() - 20 - sizeof(scrollText.bg) ||
+            !file.seek(20 + sizeof(scrollText.bg) + packed)) return error(404, "not_found");
+        size = file.size() - file.position();
+    } else if (!memcmp(magic, "DHB1", sizeof(magic))) {
+        FrameBlock block;
+        uint16_t duration;
+        if (!block.load(file) || !block.frame(false, duration)) return error(404, "not_found");
+        size = block.at - 4;
+        memcpy(jpegBytes, block.bytes.get() + 4, size);
+        server.send_P(200, "image/jpeg", reinterpret_cast<const char*>(jpegBytes), size);
+        return;
+    } else {
+        uint16_t length, duration;
+        if (memcmp(magic, "DHC1", sizeof(magic)) || !mediaFrame(file, length, duration)) return error(404, "not_found");
+        size = length;
+    }
+    if (size > MaxJpegBytes || file.read(jpegBytes, size) != size) return error(503, "read_failed");
+    server.send_P(200, "image/jpeg", reinterpret_cast<const char*>(jpegBytes), size);
+}
+
+
+void libraryApi() {
+    if (!editor()) return;
+    if (!filesystem) return error(503,"storage_unavailable");
+    DynamicJsonDocument library(DocumentBytes);
+    if (!readState(library,"/library.json") || !library.is<JsonArray>())
+        return error(503,"library_unavailable");
+    if (server.method() == HTTP_GET) {
+        for (auto entry : library.as<JsonArray>()) {
+            String revision = cardRevision(entry);
+            entry["revision"] = revision;
+        }
+        if (library.overflowed()) return error(503,"library_full");
+        return reply(200,library);
+    }
+    if (maintenance::busy()) return error(409,"update_in_progress");
+    if (server.arg("plain").length() > 12500) return error(413,"payload_too_large");
+    DynamicJsonDocument input(DocumentBytes);
+    if (deserializeJson(input,server.arg("plain"))) return error(400,"invalid_request");
+    String key = input["key"] | "";
+    if (key.isEmpty() || key.length() > 64) return error(400,"invalid_key");
+    auto entries = library.as<JsonArray>();
+    size_t index = 0;
+    while (index < entries.size() && key != (entries[index]["libraryKey"] | "")) ++index;
+    String previous = index < entries.size() ? cardRevision(entries[index]) : "";
+    if (previous != (input["revision"] | "")) return error(409,"library_changed");
+    String oldMedia = index < entries.size() ? mediaPath(entries[index]["media"].as<const char*>()) : "";
+    if (server.method() == HTTP_DELETE) {
+        if (index == entries.size()) return error(404,"not_found");
+        entries.remove(index);
+    } else {
+        auto card = input["card"].as<JsonObject>();
+        if (!card || !validStatus(card)) return error(400,"invalid_status");
+        card["libraryKey"] = key;
+        card.remove("revision");
+        if (index == entries.size()) {
+            if (entries.size() >= 32) return error(400,"library_full");
+            entries.add(card);
+        } else entries[index].set(card);
+    }
+    if (library.overflowed() || !save(library,"/library.json")) return error(507,"storage_write_failed");
+    std::vector<String> retained;
+    if (referencedMedia(retained)) {
+        releaseLibraryFiles(retained);
+        if (!oldMedia.isEmpty() && std::find(retained.begin(),retained.end(),oldMedia)==retained.end())
+            LittleFS.remove(oldMedia);
+    }
+    radioEnd = millis() + EditMs;
+    reply(200,library);
+}
 
 void configureRoutes() {
+    server.on("/mpeg-preview.js", HTTP_GET, [] {
+        if (editor()) server.send_P(200, "application/javascript; charset=utf-8", MpegPreview);
+    });
+    maintenance::routes(server);
+    server.on("/api/library",HTTP_GET,libraryApi);
+    server.on("/api/library",HTTP_PUT,libraryApi);
+    server.on("/api/library",HTTP_DELETE,libraryApi);
+    server.on("/gif-decoder.js", HTTP_GET, [] {
+        if (editor()) server.send_P(200, "application/javascript; charset=utf-8", GifDecoder);
+    });
     server.on("/api/state", HTTP_GET, [] { if (editor()) state(); });
+    server.on("/api/device-cards", HTTP_GET, deviceCards);
+    server.on("/api/device-cards", HTTP_DELETE, deleteDeviceCard);
+    server.on("/api/device-media", HTTP_DELETE, deleteDeviceMedia);
+    server.on("/api/battery-log.csv", HTTP_GET, [] {
+        if (!editor()) return;
+        const String version = server.arg("previous");
+        const char* path = version == "1" ? PreviousBatteryLogPath : version == "2" ? BatteryLogV2Path : BatteryLogPath;
+        File log = filesystem && LittleFS.exists(path) ? LittleFS.open(path, FILE_READ) : File();
+        if (!log || !log.size()) return error(404, "battery_log_empty");
+        server.sendHeader("Content-Disposition", version.length() ? "attachment; filename=\"hairclip-battery-previous.csv\""
+                                                          : "attachment; filename=\"hairclip-battery.csv\"");
+        server.sendHeader("Cache-Control", "no-store");
+        server.streamFile(log, "text/csv; charset=utf-8");
+    });
+    server.on("/api/battery-log.csv", HTTP_DELETE, [] {
+        if (!editor()) return;
+        if (maintenance::busy()) return error(409, "update_in_progress");
+        const String version = server.arg("previous");
+        if (version.length() && version != "1" && version != "2")
+            return error(400, "invalid_log_version");
+        if (version.isEmpty() && batteryLogging) return error(409, "battery_log_active");
+        if (!filesystem) return error(503, "storage_unavailable");
+        const char* path = version == "1" ? PreviousBatteryLogPath : version == "2" ? BatteryLogV2Path : BatteryLogPath;
+        if (LittleFS.exists(path) && !LittleFS.remove(path)) return error(503, "battery_log_delete_failed");
+        state();
+    });
+    server.on("/api/charge-log.csv", HTTP_GET, [] {
+        if (!editor()) return;
+        File log = filesystem ? LittleFS.open(ChargeLogPath, FILE_READ) : File();
+        if (!log || !log.size()) return error(404, "battery_log_empty");
+        server.sendHeader("Content-Disposition", "attachment; filename=\"hairclip-charge.csv\"");
+        server.sendHeader("Cache-Control", "no-store");
+        server.streamFile(log, "text/csv; charset=utf-8");
+    });
+    server.on("/api/charge-log.csv", HTTP_DELETE, [] {
+        if (!editor()) return;
+        if (maintenance::busy()) return error(409, "update_in_progress");
+        if (chargeTest != ChargeTest::Idle) return error(409, "charge_test_active");
+        if (!filesystem) return error(503, "storage_unavailable");
+        if (LittleFS.exists(ChargeLogPath) && !LittleFS.remove(ChargeLogPath))
+            return error(503, "battery_log_delete_failed");
+        state();
+    });
+    server.on("/api/battery-calibration", HTTP_DELETE, [] {
+        if (!editor()) return;
+        if (maintenance::busy()) return error(409, "update_in_progress");
+        const BatteryCalibration empty{};
+        if (settings.putBytes(BatteryCalibrationKey, &empty, sizeof(empty)) != sizeof(empty))
+            return error(507, "storage_write_failed");
+        batteryCalibration = empty;
+        filteredBatteryMv = 0;
+        state();
+    });
+    server.on("/api/brightness", HTTP_PUT, [] {
+        if (!editor()) return;
+        StaticJsonDocument<96> input;
+        if (deserializeJson(input, server.arg("plain")) || !input["brightness"].is<int>())
+            return error(400, "invalid_brightness");
+        int value = input["brightness"];
+        if (value < 1 || value > 16) return error(400, "invalid_brightness");
+        if (value != brightness) {
+            if (!settings.putUChar("brightness", value)) return error(507, "storage_write_failed");
+            brightness = value;
+            applyBrightness();
+        }
+        radioEnd = millis() + EditMs;
+        state();
+    });
     server.on("/api/status", HTTP_PUT, saveStatus);
+    server.on("/api/media", HTTP_POST, finishMediaUpload, receiveMedia);
+    server.on("/api/media/preview", HTTP_GET, previewMedia);
+    server.on("/api/media/file", HTTP_GET, [] {
+        if (!editor()) return;
+        String path = mediaPath(server.arg("id").c_str());
+        if (path.isEmpty() || !filesystem) return error(404, "not_found");
+        File file = LittleFS.open(path, "r");
+        if (!file) return error(404, "not_found");
+        server.streamFile(file, "application/octet-stream");
+    });
     server.on("/api/session/end", HTTP_POST, [] {
         if (!editor()) return;
+        if (maintenance::busy()) return error(409, "update_in_progress");
         server.send(204);
         stopRadio();
     });
@@ -281,7 +1700,11 @@ void configureRoutes() {
     server.on("/api/statuses", HTTP_GET, [] {
         if (!editor()) return;
         DynamicJsonDocument catalog(DocumentBytes);
-        if (!readState(catalog, catalogPath(server.arg("mode") == "moods"))) catalog.to<JsonArray>();
+        const char* path = catalogPath(server.arg("mode") == "moods");
+        if (!filesystem) return error(503, "storage_unavailable");
+        if (!LittleFS.exists(path)) catalog.to<JsonArray>();
+        else if (!readState(catalog, path) || !catalog.is<JsonArray>())
+            return error(500, "catalog_unreadable");
         reply(200, catalog);
     });
     server.on("/api/statuses", HTTP_PUT, [] {
@@ -299,16 +1722,69 @@ void configureRoutes() {
     });
     server.on("/", HTTP_GET, [] {
         if (!editor()) return;
-        File index = filesystem ? LittleFS.open("/www/index.html", "r") : File();
-        if (index) server.streamFile(index, "text/html; charset=utf-8");
-        else server.send_P(200, "text/html; charset=utf-8", Fallback);
+        server.send_P(200, "text/html; charset=utf-8", EmbeddedEditor);
     });
     server.onNotFound([] {
         if (!editor()) return;
         String path = server.uri();
-        if (server.method() != HTTP_GET || path.indexOf("..") >= 0 || !filesystem) {
+        if (server.method() != HTTP_GET || path.indexOf("..") >= 0) {
             return error(404, "not_found");
         }
+        for (const auto& asset : EditorAssets) {
+            if (path == asset.path) {
+                File file = LittleFS.open(asset.path, FILE_READ);
+                if (!file) return error(404, "not_found");
+                const size_t size = file.size();
+                if (path.endsWith(".m1v")) {
+                    uint32_t rawSize;
+                    if (packedMovie(file, rawSize)) {
+                        if (!rawSize || rawSize > MaxMediaBytes || size <= 8) return error(500, "invalid_movie");
+                        server.sendHeader("Content-Encoding", "deflate");
+                        server.setContentLength(size - 8);
+                        server.send(200, asset.mime, "");
+                        static uint8_t chunk[4096];
+                        while (file.available() && server.client().connected()) {
+                            size_t n = file.read(chunk, sizeof(chunk));
+                            if (!n) break;
+                            server.sendContent(reinterpret_cast<const char*>(chunk), n);
+                        }
+                        return;
+                    }
+                }
+                if (path.endsWith(".mp4")) {
+                    server.sendHeader("Accept-Ranges", "bytes");
+                    String range = server.header("Range");
+                    if (range.startsWith("bytes=")) {
+                        char* end;
+                        const char* start = range.c_str() + 6;
+                        const unsigned long first = strtoul(start, &end, 10);
+                        if (end != start && *end == '-' && first < size) {
+                            const char* tail = end + 1;
+                            const unsigned long last = *tail ? std::min<unsigned long>(strtoul(tail,&end,10),size-1) : size-1;
+                            if ((!*tail || !*end) && last >= first && file.seek(first)) {
+                                server.sendHeader("Content-Range", String("bytes ") + first + "-" + last + "/" + size);
+                                size_t left = last - first + 1;
+                                server.setContentLength(left);
+                                server.send(206, asset.mime, "");
+                                char buf[1024];
+                                while (left && server.client().connected()) {
+                                    size_t n = file.read(reinterpret_cast<uint8_t*>(buf), std::min(left,sizeof(buf)));
+                                    if (!n) break;
+                                    server.sendContent(buf,n);
+                                    left -= n;
+                                }
+                                return;
+                            }
+                        }
+                        server.sendHeader("Content-Range", String("bytes */") + size);
+                        return error(416,"invalid_range");
+                    }
+                }
+                server.streamFile(file, asset.mime);
+                return;
+            }
+        }
+        if (!filesystem) return error(404, "not_found");
         File asset = LittleFS.open(String("/www") + path, "r");
         if (!asset || asset.isDirectory()) return error(404, "not_found");
         const char* mime = "application/octet-stream";
@@ -316,24 +1792,252 @@ void configureRoutes() {
         if (path.endsWith(".css")) mime = "text/css";
         if (path.endsWith(".svg")) mime = "image/svg+xml";
         if (path.endsWith(".png")) mime = "image/png";
+        if (path.endsWith(".jpg") || path.endsWith(".jpeg")) mime = "image/jpeg";
+        if (path.endsWith(".gif")) mime = "image/gif";
+        if (path.endsWith(".webp")) mime = "image/webp";
+        if (path.endsWith(".mp4")) mime = "video/mp4";
         if (path.endsWith(".woff2")) mime = "font/woff2";
         server.streamFile(asset, mime);
     });
 }
 
 bool ensurePassword() {
-    if (wifiPassword.length() >= 12) return true;
-    uint32_t randomWords[3];
+    if (wifiPassword.length() == 8 &&
+        strspn(wifiPassword.c_str(), "0123456789") == 8) return true;
+    constexpr uint32_t PasswordSpace = 100000000;
+    constexpr uint32_t Limit = UINT32_MAX - UINT32_MAX % PasswordSpace;
+    uint32_t randomWord;
     bootloader_random_enable();
-    esp_fill_random(randomWords, sizeof(randomWords));
+    do {
+        randomWord = esp_random();
+    } while (randomWord >= Limit);
     bootloader_random_disable();
-    char key[25];
-    snprintf(key, sizeof(key), "%08lx%08lx%08lx",
-        static_cast<unsigned long>(randomWords[0]), static_cast<unsigned long>(randomWords[1]),
-        static_cast<unsigned long>(randomWords[2]));
+    char key[9];
+    snprintf(key, sizeof(key), "%08lu", static_cast<unsigned long>(randomWord % PasswordSpace));
     if (!settings.putString("wifi-key", key)) return false;
     wifiPassword = key;
     return true;
+}
+
+void checkMemory() {
+    if (radio || !filesystem) {
+        Serial.println("MEMTEST requires Wi-Fi off and mounted storage");
+        return;
+    }
+    // Exercise storage without changing a saved card, either list, or the pin.
+    constexpr auto scratch = "/memtest.json";
+    if (!ensurePassword()) return;
+    String samplePath;
+    {
+        File root = LittleFS.open("/");
+        for (File file = root.openNextFile(); file; file = root.openNextFile()) {
+            String path = file.path();
+            if (path.startsWith("/card-") && path.endsWith(".dhc")) {
+                samplePath = path;
+                break;
+            }
+        }
+    }
+    Serial.printf("MEMTEST media=%s\n", samplePath.isEmpty() ? "none" : "present");
+    for (unsigned cycle = 1; cycle <= 10; ++cycle) {
+        startRadio();
+        bool ok = radio;
+        {
+            DynamicJsonDocument copy(DocumentBytes);
+            ok = ok && save(confirmed, scratch) && readState(copy, scratch);
+            if (ok && !samplePath.isEmpty()) {
+                File media = LittleFS.open(samplePath, "r");
+                ok = media && validMedia(media);
+            }
+        }
+        if (LittleFS.exists(scratch)) ok = LittleFS.remove(scratch) && ok;
+        stopRadio();
+        delay(300);
+        const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+        Serial.printf("MEMTEST cycle=%u ok=%d free=%u largest=%u intact=%d\n",
+            cycle, ok, unsigned(heap_caps_get_free_size(caps)),
+            unsigned(heap_caps_get_largest_free_block(caps)), heap_caps_check_integrity(caps, false));
+        if (!ok) break;
+    }
+    Serial.println("MEMTEST done");
+}
+
+bool dmaFrameReady(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void* context) {
+    BaseType_t wake = pdFALSE;
+    xSemaphoreGiveFromISR(static_cast<SemaphoreHandle_t>(context), &wake);
+    return wake == pdTRUE;
+}
+
+constexpr int DmaPins[] = {TFT_D0, TFT_D1, TFT_D2, TFT_D3, TFT_D4, TFT_D5, TFT_D6, TFT_D7,
+                           TFT_WR, TFT_DC, TFT_CS};
+constexpr size_t DmaPinCount = sizeof(DmaPins) / sizeof(DmaPins[0]);
+struct DisplayDma {
+    esp_lcd_i80_bus_handle_t bus = nullptr;
+    esp_lcd_panel_io_handle_t io = nullptr;
+    SemaphoreHandle_t ready = nullptr;
+    uint16_t* pixels = nullptr;
+    uint32_t gpio[DmaPinCount]{}, lcd[DmaPinCount]{};
+    bool routedOnce = false;
+    bool disabled = false;
+    bool copyRequested = false;
+    unsigned frames = 0;
+    unsigned directFrames = 0;
+};
+DisplayDma displayDma;
+
+void lcdPinRouting(uint32_t* route, bool read) {
+    for (size_t i = 0; i < DmaPinCount; ++i) {
+        const uint32_t reg = GPIO_FUNC0_OUT_SEL_CFG_REG + DmaPins[i] * 4;
+        if (read) route[i] = REG_READ(reg);
+        else REG_WRITE(reg, route[i]);
+    }
+}
+
+void releaseDisplayDma() {
+    auto& dma = displayDma;
+    if (!dma.ready) return;
+    if (dma.io) esp_lcd_panel_io_del(dma.io);
+    if (dma.bus) esp_lcd_del_i80_bus(dma.bus);
+    free(dma.pixels);
+    vSemaphoreDelete(dma.ready);
+    // Deleting the panel disables the GPIO output driver on CS.
+    gpio_set_direction(gpio_num_t(TFT_CS), GPIO_MODE_OUTPUT);
+    gpio_set_level(gpio_num_t(TFT_CS), 1);
+    lcdPinRouting(dma.gpio, false);
+    dma.io = nullptr;
+    dma.bus = nullptr;
+    dma.ready = nullptr;
+    dma.pixels = nullptr;
+    dma.routedOnce = false;
+}
+
+esp_err_t startDisplayDma() {
+    auto& dma = displayDma;
+    dma.ready = xSemaphoreCreateBinary();
+    if (!dma.ready) return ESP_ERR_NO_MEM;
+    lcdPinRouting(dma.gpio, true);
+    esp_lcd_i80_bus_config_t busConfig{};
+    busConfig.dc_gpio_num = TFT_DC;
+    busConfig.wr_gpio_num = TFT_WR;
+    busConfig.clk_src = LCD_CLK_SRC_DEFAULT;
+    std::copy_n(DmaPins, 8, busConfig.data_gpio_nums);
+    busConfig.bus_width = 8;
+    busConfig.max_transfer_bytes = RawCardBytes;
+    busConfig.dma_burst_size = 32;
+    esp_lcd_panel_io_i80_config_t ioConfig{};
+    ioConfig.cs_gpio_num = TFT_CS;
+    ioConfig.pclk_hz = 10000000;
+    ioConfig.trans_queue_depth = 1;
+    ioConfig.on_color_trans_done = dmaFrameReady;
+    ioConfig.user_ctx = dma.ready;
+    ioConfig.lcd_cmd_bits = 8;
+    ioConfig.lcd_param_bits = 8;
+    ioConfig.dc_levels.dc_data_level = 1;
+    ioConfig.flags.swap_color_bytes = true;
+
+    const esp_err_t result = esp_lcd_new_i80_bus(&busConfig, &dma.bus);
+    if (result != ESP_OK) return result;
+    return esp_lcd_new_panel_io_i80(dma.bus, &ioConfig, &dma.io);
+}
+
+esp_err_t sendDisplayDma(bool copyFrame) {
+    if (!copyFrame && !decodedFrameDmaCompatible) return ESP_ERR_NOT_SUPPORTED;
+    auto& dma = displayDma;
+    if (!dma.io) {
+        const esp_err_t result = startDisplayDma();
+        if (result != ESP_OK) return result;
+    }
+    const uint16_t* pixels = decodedFrame;
+    if (copyFrame) {
+        if (!dma.pixels) {
+            dma.pixels = static_cast<uint16_t*>(esp_lcd_i80_alloc_draw_buffer(
+                dma.io, RawCardBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (!dma.pixels) return ESP_ERR_NO_MEM;
+        }
+        memcpy(dma.pixels, decodedFrame, RawCardBytes);
+        pixels = dma.pixels;
+    }
+    // TFT_eSPI and I80 share the same wires. Once a transfer is complete,
+    // return control to TFT_eSPI for overlays and ordinary drawing.
+    if (dma.routedOnce) lcdPinRouting(dma.lcd, false);
+    // Both landscape rotations use the same panel RAM row offset.
+    const uint8_t columns[] = {0, 0, 1, 63};
+    const uint8_t rows[] = {0, 35, 0, 204};
+    esp_err_t result = esp_lcd_panel_io_tx_param(dma.io, TFT_CASET, columns, sizeof(columns));
+    if (result == ESP_OK) result = esp_lcd_panel_io_tx_param(dma.io, TFT_PASET, rows, sizeof(rows));
+    if (result == ESP_OK) result = esp_lcd_panel_io_tx_color(dma.io, TFT_RAMWR, pixels, RawCardBytes);
+    // The next decode may overwrite the framebuffer only after DMA finishes.
+    if (result == ESP_OK && xSemaphoreTake(dma.ready, pdMS_TO_TICKS(500)) != pdTRUE) result = ESP_ERR_TIMEOUT;
+    if (result == ESP_OK) {
+        if (!dma.routedOnce) {
+            lcdPinRouting(dma.lcd, true);
+            dma.routedOnce = true;
+        }
+        ++dma.frames;
+        if (!copyFrame) ++dma.directFrames;
+        lcdPinRouting(dma.gpio, false);
+    }
+    return result;
+}
+
+void presentMotionFrame() {
+    if (!displayDma.disabled) {
+        const esp_err_t result = sendDisplayDma(displayDma.copyRequested || !decodedFrameDmaCompatible);
+        if (result == ESP_OK) return;
+        releaseDisplayDma();
+        displayDma.disabled = true;
+        Serial.printf("Display DMA unavailable: %s\n", esp_err_to_name(result));
+    }
+    display.pushImage(0, 0, DisplayWidth, DisplayHeight, decodedFrame);
+}
+
+void testDisplayDma() {
+    if (!decodedFrame || radio) {
+        Serial.println("DMATEST requires PSRAM and Wi-Fi off");
+        return;
+    }
+    releaseDisplayDma();
+    constexpr unsigned SampleFrames = 8;
+    for (unsigned y = 0; y < DisplayHeight; ++y) {
+        auto* row = decodedFrame + y * DisplayWidth;
+        std::fill_n(row, DisplayWidth / 2, TFT_MAGENTA);
+        std::fill_n(row + DisplayWidth / 2, DisplayWidth / 2, TFT_CYAN);
+    }
+    setDisplayCpuSpeed(160);
+    const uint32_t normalStart = micros();
+    for (unsigned i = 0; i < SampleFrames; ++i)
+        display.pushImage(0, 0, DisplayWidth, DisplayHeight, decodedFrame);
+    const uint32_t normalTime = micros() - normalStart;
+    esp_err_t result = sendDisplayDma(true);
+    const uint32_t dmaStart = micros();
+    unsigned frames = 0;
+    while (result == ESP_OK && frames < SampleFrames) {
+        result = sendDisplayDma(true);
+        if (result == ESP_OK) ++frames;
+    }
+    const uint32_t dmaTime = micros() - dmaStart;
+    if (result != ESP_OK) releaseDisplayDma();
+    esp_err_t directResult = sendDisplayDma(false);
+    const uint32_t directStart = micros();
+    unsigned directFrames = 0;
+    while (directResult == ESP_OK && directFrames < SampleFrames) {
+        directResult = sendDisplayDma(false);
+        if (directResult == ESP_OK) ++directFrames;
+    }
+    const uint32_t directTime = micros() - directStart;
+    releaseDisplayDma();
+    wakeScreen();
+    Serial.printf("DMATEST software_frames=%u software_us=%lu dma_frames=%u dma_us=%lu result=%s direct_frames=%u direct_us=%lu direct_result=%s\n",
+        SampleFrames, (unsigned long)normalTime, frames, (unsigned long)dmaTime, esp_err_to_name(result),
+        directFrames, (unsigned long)directTime, esp_err_to_name(directResult));
+}
+
+void printVideoTiming(const VideoTiming& timing) {
+    Serial.printf("frames=%lu decode_us=%llu color_us=%llu transfer_us=%llu over_budget=%lu short_gap=%lu\n",
+        static_cast<unsigned long>(timing.frames),
+        static_cast<unsigned long long>(timing.decodeUs), static_cast<unsigned long long>(timing.colorUs),
+        static_cast<unsigned long long>(timing.transferUs), static_cast<unsigned long>(timing.overBudget),
+        static_cast<unsigned long>(timing.shortGap));
 }
 
 void provision() {
@@ -348,8 +2052,107 @@ void provision() {
         if (line == "KEY" && ensurePassword()) {
             Serial.printf("Wi-Fi password: %s\n", wifiPassword.c_str());
         } else if (line == "INFO") {
-            Serial.printf("Network: %s, Wi-Fi: %s, mode: %s\n",
-                network.c_str(), radio ? "on" : "off", moods ? "moods" : "normal");
+            Serial.printf("Network: %s, Wi-Fi: %s, mode: %s, side: %s, CPU: %lu MHz, build: %u\n",
+                network.c_str(), radio ? "on" : "off", moods ? "moods" : "normal",
+                rightSide ? "right" : "left", static_cast<unsigned long>(getCpuFrequencyMhz()), unsigned(HAIRCLIP_BUILD));
+        } else if (line == "VIDCPU" || line == "VIDCPU 80" || line == "VIDCPU 160" || line == "VIDCPU 240") {
+            if (line.length() > 6) presetCpuMHz = line.substring(7).toInt();
+            Serial.printf("VIDCPU %u MHz\n", presetCpuMHz);
+        } else if (line == "VIDSTATS START") {
+            liveVideoTiming = {};
+            videoProfileStarted = millis();
+            videoProfileSleepMs = idleSleepMs;
+            videoProfiling = true;
+            Serial.println("VIDSTATS recording");
+        } else if (line == "VIDSTATS STOP" && videoProfiling) {
+            videoProfiling = false;
+            Serial.printf("VIDSTATS elapsed_ms=%lu sleep_ms=%lu ",
+                static_cast<unsigned long>(millis() - videoProfileStarted),
+                static_cast<unsigned long>(idleSleepMs - videoProfileSleepMs));
+            printVideoTiming(liveVideoTiming);
+        } else if (line == "DMA" || line == "DMA COPY" || line == "DMA DIRECT") {
+            if (line != "DMA") {
+                const bool copy = line == "DMA COPY";
+                if (displayDma.copyRequested != copy || displayDma.disabled) {
+                    releaseDisplayDma();
+                    displayDma.copyRequested = copy;
+                    displayDma.disabled = false;
+                    wakeScreen();
+                }
+            }
+            const char* mode = displayDma.disabled ? "software"
+                : displayDma.copyRequested || !decodedFrameDmaCompatible ? "copy" : "direct";
+            Serial.printf("DMA mode=%s direct_frames=%u copy_frames=%u\n", mode,
+                displayDma.directFrames, displayDma.frames - displayDma.directFrames);
+        } else if (line == "PACKLIB" && !radio && filesystem) {
+            setDisplayCpuSpeed(240);
+            // The ROM compressor needs more stack than Arduino's loop task.
+            // The service task owns the filesystem while the caller waits.
+            auto worker = [](void* caller) {
+                for (const auto& pair : PresetPairs) {
+                    Serial.printf("PACKLIB %s %s\n", pair.movie, packPreset(pair) ? "ok" : "kept");
+                }
+                xTaskNotifyGive(static_cast<TaskHandle_t>(caller));
+                vTaskDelete(nullptr);
+            };
+            if (xTaskCreate(worker, "pack-library", 32768, xTaskGetCurrentTaskHandle(), 1, nullptr) == pdPASS) {
+                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                Serial.println("PACKLIB done");
+            } else {
+                Serial.println("PACKLIB unavailable: stack allocation failed");
+            }
+            wakeScreen();
+        } else if ((line == "VIDTEST" || line == "VIDTEST VERIFY") && !radio) {
+            setDisplayCpuSpeed(presetCpuMHz);
+            Serial.printf("VIDTEST framebuffer=%d\n", decodedFrame != nullptr);
+            for (const auto& asset : EditorAssets) {
+                String path = asset.path;
+                if (!path.endsWith(".m1v")) continue;
+                if (presetVideo) plm_video_destroy(presetVideo);
+                presetVideo = nullptr;
+                String id = path.substring(11, path.length() - 4);
+                unsigned frames = 0;
+                VideoTiming timing;
+                const unsigned dmaBefore = displayDma.frames;
+                const unsigned directBefore = displayDma.directFrames;
+                uint32_t started = millis();
+                while (frames < 30 && drawPreset(id.c_str(), &timing, line == "VIDTEST VERIFY")) ++frames;
+                Serial.printf("VIDTEST %s frames=%u dma=%u ms=%lu direct=%u\n", id.c_str(), frames,
+                    displayDma.frames - dmaBefore, static_cast<unsigned long>(millis() - started),
+                    displayDma.directFrames - directBefore);
+                Serial.printf("VIDTIME %s mhz=%lu ", id.c_str(), static_cast<unsigned long>(getCpuFrequencyMhz()));
+                printVideoTiming(timing);
+            }
+            if (presetVideo) plm_video_destroy(presetVideo);
+            presetVideo = nullptr;
+            releaseDisplayDma();
+            wakeScreen();
+        } else if (line == "DMATEST") {
+            testDisplayDma();
+        } else if (line == "NAPSTAT") {
+            Serial.printf("NAPSTAT calls=%lu elapsed_ms=%lu uptime_ms=%lu\n",
+                (unsigned long)idleSleepCount, (unsigned long)idleSleepMs, (unsigned long)millis());
+        } else if (line == "MEMTEST") {
+            checkMemory();
+        } else if (line == "BAT") {
+            const unsigned millivolts = showBattery();
+            Serial.printf("Battery ADC: %u mV, USER=%d BOOT=%d\n",
+                millivolts, digitalRead(UserButton) == LOW, digitalRead(BootButton) == LOW);
+        } else if (line == "FS") {
+            Serial.printf("FS mounted=%d used=%u total=%u upload=%u\n", filesystem,
+                unsigned(LittleFS.usedBytes()), unsigned(LittleFS.totalBytes()), unsigned(mediaBudget()));
+        } else if (line == "SIDE LEFT" || line == "SIDE RIGHT") {
+            if (maintenance::busy()) {
+                Serial.println("Side unchanged: firmware update in progress");
+            } else if (digitalRead(BootButton) == LOW) {
+                Serial.println("Release BOOT before changing side.");
+            } else if (settings.putBool("right", line == "SIDE RIGHT")) {
+                Serial.println("Side saved. Restarting.");
+                Serial.flush();
+                ESP.restart();
+            } else {
+                Serial.println("Side could not be saved.");
+            }
         }
         line = "";
     }
@@ -378,7 +2181,13 @@ void nextItem() {
     size_t next = 0;
     const char* current = confirmed["statusText"] | "";
     for (size_t index = 0; index < catalog.size(); ++index) {
-        if (strcmp(catalog[index]["statusText"] | "", current) == 0) {
+        const char* media = confirmed["media"] | "";
+        const char* preset = confirmed["preset"] | "";
+        bool matches = *media ? strcmp(catalog[index]["media"] | "", media) == 0
+            : *preset ? strcmp(catalog[index]["preset"] | "", preset) == 0
+            : !catalog[index].containsKey("preset") && !catalog[index].containsKey("media") &&
+                strcmp(catalog[index]["statusText"] | "", current) == 0;
+        if (matches) {
             next = (index + 1) % catalog.size();
             break;
         }
@@ -386,8 +2195,16 @@ void nextItem() {
     showStatus(catalog[next].as<JsonVariantConst>());
 }
 
+bool heldToWake(int pin) {
+    uint32_t started = millis();
+    while (digitalRead(pin) == LOW && millis() - started < PowerHoldMs) delay(5);
+    return millis() - started >= PowerHoldMs;
+}
+
 void sleepNow() {
+    releaseDisplayDma();
     stopRadio();
+    batteryVisible = false;
     digitalWrite(Backlight, LOW);
     display.writecommand(TFT_SLPIN);
     if (esp_sleep_enable_ext0_wakeup(GPIO_NUM_14, 0) == ESP_OK) {
@@ -395,6 +2212,37 @@ void sleepNow() {
         rtc_gpio_pulldown_dis(GPIO_NUM_14);
         esp_deep_sleep_start();
     }
+}
+
+void powerAnimation(bool waking) {
+    display.fillScreen(TFT_BLACK);
+    display.setTextDatum(MC_DATUM);
+    display.setTextColor(TFT_WHITE, TFT_BLACK);
+    display.drawString(waking ? "Digital HairClip" : "Good night", 160, 70, 4);
+    const uint16_t accent = display.color565(180, 164, 255);
+    display.drawRoundRect(104, 105, 112, 10, 5, accent);
+    constexpr unsigned Steps = 10;
+    if (!waking) display.fillRect(108, 108, 100, 4, accent);
+    for (unsigned step = 1; step <= Steps; ++step) {
+        display.fillRect(waking ? 108 + (step - 1) * 10 : 208 - step * 10, 108, 10, 4,
+            waking ? accent : TFT_BLACK);
+        delay(PowerAnimationMs / Steps);
+    }
+}
+
+void confirmShutdown() {
+    if (batteryLogging) {
+        recordBattery("shutdown");
+        batteryLogging = false;
+    }
+    if (chargeTest != ChargeTest::Idle) {
+        recordBattery("charge_abort", {0, -1, "marker_only"}, true);
+        chargeTest = ChargeTest::Idle;
+    }
+    stopRadio();
+    powerAnimation(false);
+    digitalWrite(Backlight, LOW);
+    shuttingDown = true;
 }
 
 struct Button {
@@ -409,8 +2257,8 @@ struct Button {
     uint32_t released = 0;
     unsigned taps = 0;
 
-    // 1 = single tap, 3 = triple tap, 4 = hold.
-    int read() {
+    // 1/2/3 = tap count, 4 = hold.
+    int read(uint32_t holdMs = HoldMs, bool whileHeld = false) {
         bool level = digitalRead(pin);
         uint32_t now = millis();
         if (level != sampled) {
@@ -420,51 +2268,124 @@ struct Button {
         if (sampled != stable && now - changed >= 25) {
             stable = sampled;
             if (stable == LOW) {
-                pressed = now;
+                pressed = changed;
                 held = false;
             } else if (held) {
-                return 4;
+                return whileHeld ? 0 : 4;
             } else {
                 released = now;
                 if (++taps == 3) {
+                    int result = taps;
                     taps = 0;
-                    return 3;
+                    return result;
                 }
             }
         }
-        if (stable == LOW && !held && now - pressed >= HoldMs) {
+        if (stable == LOW && !held && now - pressed >= holdMs) {
             held = true;
             taps = 0;
+            if (whileHeld && sampled == LOW) return 4;
         }
         if (stable == HIGH && sampled == HIGH && taps && now - released >= TapMs) {
-            int result = taps == 1 ? 1 : 0;
+            int result = taps;
             taps = 0;
             return result;
         }
         return 0;
     }
 
-    bool idle() const { return stable == HIGH && sampled == HIGH && !taps; }
 };
 
-Button power{PowerButton};
-Button selectButton{SelectButton};
+Button power{UserButton};
+Button selectButton{BootButton};
+
+bool batteryGesture() {
+    static bool captured = false;
+    static bool releasing = false;
+    static uint32_t releaseSince = 0;
+    const uint32_t now = millis();
+    bool userDown = digitalRead(UserButton) == LOW;
+    bool bootDown = digitalRead(BootButton) == LOW;
+    if (userDown && bootDown) {
+        if (!captured) {
+            captured = true;
+            showBattery();
+        }
+        releasing = false;
+    } else if (captured) {
+        if (!releasing) {
+            releasing = true;
+            releaseSince = now;
+        }
+        if (now - releaseSince < BatteryReleaseDebounceMs) return true;
+        if (!userDown && !bootDown) {
+            power = Button(power.pin);
+            selectButton = Button(selectButton.pin);
+            captured = false;
+            releasing = false;
+            return true;
+        }
+    }
+    return captured;
+}
+
+bool blankFilesystemPartition() {
+    const esp_partition_t* partition = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "spiffs");
+    if (!partition) return false;
+    uint8_t block[512];
+    for (size_t offset = 0; offset < partition->size; offset += sizeof(block)) {
+        const size_t length = std::min<size_t>(sizeof(block), partition->size - offset);
+        if (esp_partition_read(partition, offset, block, length) != ESP_OK ||
+            std::any_of(block, block + length, [](uint8_t value) { return value != 0xff; })) return false;
+        if (!(offset % 32768)) delay(1);
+    }
+    return true;
+}
 }
 
 void setup() {
     Serial.begin(115200);
+    decodedFrame = static_cast<uint16_t*>(heap_caps_aligned_alloc(
+        FrameDmaAlignment, RawCardBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA | MALLOC_CAP_8BIT));
+    decodedFrameDmaCompatible = decodedFrame != nullptr;
+    if (!decodedFrame) decodedFrame = static_cast<uint16_t*>(ps_malloc(RawCardBytes));
     rtc_gpio_deinit(GPIO_NUM_14);
-    pinMode(PowerButton, INPUT_PULLUP);
-    pinMode(SelectButton, INPUT_PULLUP);
+    pinMode(UserButton, INPUT_PULLUP);
+    pinMode(BootButton, INPUT_PULLUP);
+    analogSetPinAttenuation(BatteryAdc, ADC_11db);
     bool fromSleep = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
-    bool wakeHeld = true;
-    if (fromSleep) {
-        uint32_t wakeStart = millis();
-        while (digitalRead(PowerButton) == LOW && millis() - wakeStart < HoldMs) delay(5);
-        wakeHeld = millis() - wakeStart >= HoldMs;
-        while (digitalRead(PowerButton) == LOW) delay(5);
+    if (fromSleep && !heldToWake(UserButton)) {
+        esp_sleep_enable_ext0_wakeup(GPIO_NUM_14, 0);
+        rtc_gpio_pullup_en(GPIO_NUM_14);
+        rtc_gpio_pulldown_dis(GPIO_NUM_14);
+        esp_deep_sleep_start();
     }
+    wakeButtonLatched = fromSleep;
     settings.begin("hairclip", false);
+    BatteryCalibration stored;
+    if (settings.getBytesLength(BatteryCalibrationKey) == sizeof(stored) &&
+        settings.getBytes(BatteryCalibrationKey, &stored, sizeof(stored)) == sizeof(stored) &&
+        (!stored.fullMv || validFullSample(stored.fullMv)) &&
+        (!stored.votes || (stored.votes < BatteryLearningVotes && validFullSample(stored.candidateMv) &&
+                           stored.brightnessStep >= 1 && stored.brightnessStep <= 16))) {
+        batteryCalibration = stored;
+    }
+    rightSide = settings.getBool("right", false);
+    if (rightSide) {
+        power.pin = BootButton;
+        selectButton.pin = UserButton;
+    }
+    pinMode(15, OUTPUT);
+    digitalWrite(15, HIGH);
+    pinMode(Backlight, OUTPUT);
+    display.init();
+    brightness = constrain(settings.getUChar("brightness", 16), 1, 16);
+    display.setSwapBytes(true);
+    display.setRotation(rightSide ? 3 : 1);
+    display.fillScreen(TFT_BLACK);
+    applyBrightness();
+    powerAnimation(true);
     wifiPassword = settings.getString("wifi-key");
     moods = settings.getBool("moods");
     char name[22];
@@ -473,30 +2394,166 @@ void setup() {
     network = name;
     WiFi.persistent(false);
     WiFi.mode(WIFI_OFF);
+    esp_ota_img_states_t imageState;
+    bool firstBoot = esp_ota_get_state_partition(esp_ota_get_running_partition(), &imageState) == ESP_OK &&
+        imageState == ESP_OTA_IMG_PENDING_VERIFY;
     filesystem = LittleFS.begin(false);
-    if (!filesystem && LittleFS.format()) filesystem = LittleFS.begin(false);
-    pinMode(15, OUTPUT);
-    digitalWrite(15, HIGH);
-    pinMode(Backlight, OUTPUT);
-    display.init();
-    // USB-C faces the rear on both clips.
-    display.setRotation(1);
+    if (!filesystem && firstBoot) esp_ota_mark_app_invalid_rollback_and_reboot();
+    if (!filesystem && !firstBoot && blankFilesystemPartition() && LittleFS.format()) {
+        filesystem = LittleFS.begin(false);
+    }
+    if (!filesystem) Serial.println("LittleFS unavailable. Stored data left intact.");
     configureRoutes();
-    if (!wakeHeld) sleepNow();
+    if (firstBoot && filesystem) esp_ota_mark_app_valid_cancel_rollback();
     loadStart();
-    Serial.println("DigitalHairClip. Commands: KEY, INFO");
+    Serial.println("DigitalHairClip. Commands: KEY, INFO, BAT, SIDE LEFT, SIDE RIGHT");
+}
+
+static void updateUsbHost() {
+    static uint32_t lastUsbFrame = 0, usbSeenAt = 0;
+    static bool seenHost = false;
+    const uint32_t frame = REG_READ(USB_SERIAL_JTAG_FRAM_NUM_REG);
+    if (frame != lastUsbFrame) {
+        usbSeenAt = millis();
+        seenHost = true;
+    }
+    lastUsbFrame = frame;
+    const bool host = seenHost && millis() - usbSeenAt < 1500;
+    if (host && !usbHostActive) filteredBatteryMv = 0;
+    usbHostActive = host;
+}
+
+static bool updateBatteryLearning(bool interaction) {
+    enum class Phase { Idle, Powered, Settling, Sampling };
+    static Phase phase = Phase::Idle;
+    static uint32_t nextProbe = 0, powerSince = 0, readyAt = 0, sampleAt = 0;
+    static unsigned samples = 0, sum = 0, lowest = 0, highest = 0;
+    constexpr uint32_t ProbeMs = 15000;
+    constexpr uint32_t MinimumPowerMs = 5 * 60000;
+    constexpr uint32_t SettleMs = 60000;
+    const uint32_t now = millis();
+    const bool canSample = !interaction && !radio && !batteryVisible;
+
+    if (phase == Phase::Sampling && !canSample) phase = Phase::Settling;
+    if (phase == Phase::Sampling && !usbHostActive) {
+        if (!due(sampleAt)) return true;
+        const unsigned mv = readBatteryMillivolts();
+        if (validFullSample(mv)) {
+            lowest = std::min(lowest, mv);
+            highest = std::max(highest, mv);
+            sum += mv;
+            if (++samples < 3) {
+                sampleAt = now + 100;
+                return true;
+            }
+            if (highest - lowest <= 15) learnBatteryTop((sum + samples / 2) / samples);
+        }
+        phase = Phase::Idle;
+        return false;
+    }
+
+    if (!due(nextProbe) && !(phase == Phase::Sampling && usbHostActive)) return false;
+    nextProbe = now + ProbeMs;
+    const unsigned mv = readBatteryMillivolts();
+    // A wall adapter may have no USB host. On this board the ADC then commonly reads the USB rail.
+    const bool powered = usbHostActive || (mv >= 4400 && mv <= 5500);
+    if (powered) {
+        if (phase != Phase::Powered) {
+            powerSince = now;
+            filteredBatteryMv = 0;
+        }
+        phase = Phase::Powered;
+        return false;
+    }
+    if (!batteryInRange(mv)) return false;
+    if (phase == Phase::Powered) {
+        phase = now - powerSince >= MinimumPowerMs ? Phase::Settling : Phase::Idle;
+        readyAt = now + SettleMs;
+        return false;
+    }
+    if (phase != Phase::Settling || !due(readyAt) || !canSample) return false;
+    if (!validFullSample(mv)) {
+        phase = Phase::Idle;
+        return false;
+    }
+    phase = Phase::Sampling;
+    samples = sum = highest = 0;
+    lowest = MaximumFullSampleMv;
+    sampleAt = now + 300;
+    return true;
+}
+
+static void idleDisplay(bool gesture) {
+    // Keep sampling through debounce, a held key and the multi-tap window.
+    if (gesture || power.taps || selectButton.taps || !power.stable || !selectButton.stable ||
+        !power.sampled || !selectButton.sampled || usbHostActive || radio) {
+        delay(5);
+        return;
+    }
+    const uint32_t now = millis();
+    // Briefly sample USB after startup, then poll sparsely while on battery.
+    int32_t waitMs = 15000;
+    if (batteryVisible) waitMs = std::min(waitMs, static_cast<int32_t>(batteryUntil - now));
+    else if (paintPending) waitMs = std::min(waitMs, static_cast<int32_t>(nextDraw - now));
+    if (batteryLogging) waitMs = std::min(waitMs, static_cast<int32_t>(nextBatterySample - now));
+    if (waitMs < int32_t(MinimumNapMs)) {
+        delay(1);
+        return;
+    }
+    if (gpio_wakeup_enable(GPIO_NUM_0, GPIO_INTR_LOW_LEVEL) == ESP_OK &&
+        gpio_wakeup_enable(GPIO_NUM_14, GPIO_INTR_LOW_LEVEL) == ESP_OK &&
+        esp_sleep_enable_gpio_wakeup() == ESP_OK &&
+        esp_sleep_enable_timer_wakeup(uint64_t(waitMs) * 1000) == ESP_OK) {
+        if (esp_light_sleep_start() == ESP_OK) {
+            ++idleSleepCount;
+            idleSleepMs += millis() - now;
+        }
+    }
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
+    gpio_wakeup_disable(GPIO_NUM_0);
+    gpio_wakeup_disable(GPIO_NUM_14);
+    delay(1);
 }
 
 void loop() {
+    if (shuttingDown) {
+        // GPIO14 must be released before arming its level-triggered wake-up.
+        if (digitalRead(UserButton) == HIGH && digitalRead(BootButton) == HIGH) {
+            delay(25);
+            if (digitalRead(UserButton) == HIGH && digitalRead(BootButton) == HIGH) sleepNow();
+        }
+        delay(5);
+        return;
+    }
+    updateUsbHost();
     provision();
-    int powerAction = power.read();
-    if (powerAction == 4) sleepNow();
-    if (powerAction == 3) {
+    if (wakeButtonLatched && digitalRead(UserButton) == HIGH) wakeButtonLatched = false;
+    const bool batteryAction = wakeButtonLatched || batteryGesture();
+    int powerAction = batteryAction ? 0 : power.read(PowerHoldMs, true);
+    if (powerAction == 4 && !maintenance::busy()) {
+        confirmShutdown();
+        return;
+    }
+    if (powerAction == 3 && !maintenance::busy()) {
         if (radio) stopRadio();
         else if (ensurePassword()) startRadio();
     }
 
-    int selectAction = selectButton.read();
+    int selectAction = batteryAction ? 0 : selectButton.read();
+    if (!maintenance::busy()) {
+        if ((power.pin == BootButton ? powerAction : selectAction) == 2) advanceChargeTest();
+        if ((power.pin == UserButton ? powerAction : selectAction) == 2) toggleBatteryLog();
+    }
+    if (batteryLogging && due(nextBatterySample)) {
+        nextBatterySample = millis() + BatteryLogInterval;
+        if (!recordBattery("sample")) {
+            batteryLogging = false;
+            if (batteryVisible) batteryUntil = millis();
+            wakeScreen();
+            Serial.println("Battery log stopped: write failed or storage limit reached");
+        }
+    }
     if (selectAction == 1) nextItem();
     if (selectAction == 3) {
         moods = !moods;
@@ -508,13 +2565,27 @@ void loop() {
         wakeScreen();
     }
 
+    if (maintenance::rebootReady() && digitalRead(BootButton) == HIGH) ESP.restart();
+    if (radio && maintenance::busy()) radioEnd = millis() + EditMs;
     if (radio && due(radioEnd)) stopRadio();
-    if (radio) server.handleClient();
-    if (screen && due(screenEnd)) {
-        screen = false;
-        digitalWrite(Backlight, LOW);
+    if (radio) {
+        const bool wasSharing = maintenance::isInternetSharing();
+        maintenance::tick();
+        server.handleClient();
+        if (wasSharing != maintenance::isInternetSharing()) wakeScreen();
     }
-    draw();
-    if (!screen && !radio && power.idle() && selectButton.idle()) sleepNow();
-    delay(5);
+    const bool learningHold = updateBatteryLearning(batteryAction || power.taps || selectButton.taps ||
+        !power.sampled || !selectButton.sampled || powerAction || selectAction);
+    if (radio) setDisplayCpuSpeed(240);
+    else if ((!batteryVisible && paintPending && due(nextDraw)) ||
+             (batteryVisible && due(batteryUntil))) {
+        setDisplayCpuSpeed(!wifiDetailsVisible && confirmed["preset"].is<const char*>() ? presetCpuMHz : 160);
+    }
+    if (!learningHold && power.sampled == power.stable && selectButton.sampled == selectButton.stable) draw();
+    if (!radio) setDisplayCpuSpeed(80);
+    if (learningHold) {
+        delay(5);
+        return;
+    }
+    idleDisplay(batteryAction);
 }

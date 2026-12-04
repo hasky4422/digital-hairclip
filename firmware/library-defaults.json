@@ -1,0 +1,60 @@
+[
+  {
+    "libraryKey": "loop-sleepy",
+    "statusText": "",
+    "studio": {
+      "kind": "animation",
+      "name": "Сонный кот",
+      "loop": "sleepy"
+    }
+  },
+  {
+    "libraryKey": "loop-tea",
+    "statusText": "",
+    "studio": {
+      "kind": "animation",
+      "name": "Пар над чашкой",
+      "loop": "tea"
+    }
+  },
+  {
+    "libraryKey": "mood-0",
+    "statusText": "Hungry 🍜",
+    "studio": {
+      "kind": "text",
+      "color": 2
+    }
+  },
+  {
+    "libraryKey": "mood-1",
+    "statusText": "Sad ☁️",
+    "studio": {
+      "kind": "text",
+      "color": 4
+    }
+  },
+  {
+    "libraryKey": "mood-2",
+    "statusText": "Happy",
+    "studio": {
+      "kind": "text",
+      "color": 5
+    }
+  },
+  {
+    "libraryKey": "mood-3",
+    "statusText": "Introvert",
+    "studio": {
+      "kind": "text",
+      "color": 0
+    }
+  },
+  {
+    "libraryKey": "mood-4",
+    "statusText": "Extrovert",
+    "studio": {
+      "kind": "text",
+      "color": 3
+    }
+  }
+]
