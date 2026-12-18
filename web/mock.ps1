@@ -2,9 +2,12 @@ param([int]$Port = 8765)
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:${Port}/")
 $html = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'index.html'))
-$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16 }
+$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; storage = @{uploadBytes=5000000} }
+$lastAction = [datetime]::UtcNow
 $lists = @{ normal = @(); moods = @() }
 $library = [ordered]@{}
+$names = @{}
+$deviceFiles = @{}
 $pins = [regex]::Match([Text.Encoding]::UTF8.GetString($html), '(?s)const pinterestTemplates = (\[.*?\n\]);').Groups[1].Value | ConvertFrom-Json
 foreach ($pin in $pins) {
     $key = $pin.source.TrimEnd('/').Split('/')[-1]
@@ -29,6 +32,10 @@ try {
                     $response.ContentType = 'text/html; charset=utf-8'
                     $body = $html
                 }
+                'GET /mpeg-encoder.js' {
+                    $response.ContentType = 'application/javascript; charset=utf-8'
+                    $body = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'mpeg-encoder.js'))
+                }
                 'GET /mpeg-preview.js' {
                     $response.ContentType = 'application/javascript; charset=utf-8'
                     $body = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'mpeg-preview.js'))
@@ -49,7 +56,35 @@ try {
                     $asset = $request.Url.AbsolutePath.TrimStart('/')
                     $body = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $asset))
                 }
+                'GET /api/device-cards' {
+                    $files = @($deviceFiles.Values) + @(Get-ChildItem (Join-Path $PSScriptRoot 'media') -File | ForEach-Object { @{path='/media/'+$_.Name;bytes=$_.Length} })
+                    $body = [Text.Encoding]::UTF8.GetBytes((@{cards=@();files=$files} | ConvertTo-Json -Depth 4 -Compress))
+                }
+                { $_ -in 'GET /api/names','PUT /api/names' } {
+                    if ($request.HttpMethod -eq 'PUT') {
+                        $reader = [IO.StreamReader]::new($request.InputStream, [Text.Encoding]::UTF8)
+                        try { $data = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                        $names[$data.key] = $data.name
+                    }
+                    $body = [Text.Encoding]::UTF8.GetBytes(($names | ConvertTo-Json -Compress))
+                }
+                'PUT /api/developer' {
+                    $reader = [IO.StreamReader]::new($request.InputStream, [Text.Encoding]::UTF8)
+                    try { $value = ($reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop).enabled }
+                    finally { $reader.Dispose() }
+                    if ($value -isnot [bool]) { throw 'Invalid developer mode.' }
+                    $state.developerMode = $value
+                    $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
+                }
+                'GET /api/ota' {
+                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":54,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
+                }
+                'POST /api/ota' {
+                    $request.InputStream.CopyTo([IO.Stream]::Null)
+                    $body = [Text.Encoding]::UTF8.GetBytes('{"restarting":false}')
+                }
                 'GET /api/state' {
+                    $state.remainingMs = [Math]::Max(0,300000 - [int]([datetime]::UtcNow - $lastAction).TotalMilliseconds)
                     $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
                 }
                 'PUT /api/brightness' {
@@ -62,6 +97,7 @@ try {
                 }
                 'POST /api/media' {
                     $request.InputStream.CopyTo([IO.Stream]::Null)
+                    $deviceFiles['0123456789abcdef0123456789abcdef'] = @{id='0123456789abcdef0123456789abcdef';bytes=$request.ContentLength64;kind='image'}
                     $response.StatusCode = 201
                     $body = [Text.Encoding]::UTF8.GetBytes('{"media":"0123456789abcdef0123456789abcdef"}')
                 }
@@ -75,9 +111,13 @@ try {
                     finally { $reader.Dispose() }
                     if ($data.statusText -isnot [string]) { throw 'Expected a statusText string.' }
                     $state.statusText = $data.statusText
+                    $state.displayMedia = $data.media
+                    $state.displayName = $data.studio.name
+                    $state.displayPreset = $data.preset
                     $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
                 }
                 'POST /api/session/activity' {
+                    $lastAction = [datetime]::UtcNow
                     $response.StatusCode = 204
                     $body = [byte[]]@()
                 }
@@ -91,9 +131,15 @@ try {
                             $response.StatusCode = 409
                         } elseif ($request.HttpMethod -eq 'DELETE') { $library.Remove($key) }
                         else {
-                            $data.card.libraryKey = $key
-                            $data.card.revision = [guid]::NewGuid().ToString()
-                            $library[$key] = $data.card
+                            $sameMedia = $library.Values | Where-Object {
+                                ($data.card.media -and $_.media -eq $data.card.media) -or
+                                ($data.card.preset -and $_.preset -eq $data.card.preset)
+                            } | Select-Object -First 1
+                            if ($library.Contains($key) -or !$sameMedia) {
+                                $data.card.libraryKey = $key
+                                $data.card.revision = [guid]::NewGuid().ToString()
+                                $library[$key] = $data.card
+                            }
                         }
                     }
                     $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject @($library.Values) -Depth 8 -Compress))

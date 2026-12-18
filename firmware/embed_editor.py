@@ -7,6 +7,12 @@ import subprocess
 
 Import("env")
 
+# __FILE__ appears in framework diagnostics inside the distributed app.
+# Keep developer home paths out of public releases, including Windows builds.
+home = str(Path.home())
+for prefix in {home, Path.home().as_posix()}:
+    env.AppendUnique(CCFLAGS=["-fmacro-prefix-map=" + prefix + "=."])
+
 editor = Path(env.subst("$PROJECT_DIR")).parent / "web" / "index.html"
 build = Path(env.subst("$PROJECT_DIR")) / ".pio" / "generated"
 build.mkdir(parents=True, exist_ok=True)
@@ -29,6 +35,8 @@ for route in routes:
 parts.append("};\n")
 preview_js = (editor.parent / "mpeg-preview.js").read_text(encoding="utf-8")
 parts.append(f'const char MpegPreview[] PROGMEM = R"{delimiter}({preview_js}){delimiter}";\n')
+encoder_js = (editor.parent / "mpeg-encoder.js").read_text(encoding="utf-8")
+parts.append(f'const char MpegEncoder[] PROGMEM = R"{delimiter}({encoder_js}){delimiter}";\n')
 parts.append("struct PresetPair { const char* movie; const char* preview; const char* movieMd5; const char* previewMd5; };\n")
 parts.append("const PresetPair PresetPairs[] = {\n")
 for route in routes:

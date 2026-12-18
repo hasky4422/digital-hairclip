@@ -698,6 +698,8 @@ double plm_video_get_pixel_aspect_ratio(plm_video_t *self);
 // Get the display width/height.
 
 int plm_video_get_width(plm_video_t *self);
+// For no-delay I/P streams only. One bit per unchanged 16x16 block.
+const uint32_t *plm_video_unchanged(plm_video_t *self);
 int plm_video_get_height(plm_video_t *self);
 
 
@@ -1773,7 +1775,20 @@ int plm_buffer_peek_non_zero(plm_buffer_t *self, int bit_count) {
 int16_t plm_buffer_read_vlc(plm_buffer_t *self, const plm_vlc_t *table) {
 	plm_vlc_t state = {0, 0};
 	do {
-		state = table[state.index + plm_buffer_read(self, 1)];
+		// Traverse all available edges in this byte before checking for a refill.
+		size_t pos = self->bit_index;
+		if ((pos >> 3) >= self->length) {
+			state = table[state.index + plm_buffer_read(self, 1)];
+			continue;
+		}
+		unsigned mask = 0x80u >> (pos & 7);
+		unsigned byte = self->bytes[pos >> 3];
+		do {
+			state = table[state.index + ((byte & mask) != 0)];
+			++pos;
+			mask >>= 1;
+		} while (state.index > 0 && mask);
+		self->bit_index = pos;
 	} while (state.index > 0);
 	return state.value;
 }
@@ -2703,6 +2718,8 @@ typedef struct {
 } plm_video_motion_t;
 
 struct plm_video_t {
+	// HairClip's coded frame is 20 x 11 macroblocks.
+	uint32_t unchanged[11];
 	double framerate;
 	double pixel_aspect_ratio;
 	double time;
@@ -2821,6 +2838,17 @@ double plm_video_get_pixel_aspect_ratio(plm_video_t *self) {
 	return plm_video_has_header(self)
 		? self->pixel_aspect_ratio
 		: 0;
+}
+
+const uint32_t *plm_video_unchanged(plm_video_t *self) {
+	return self->unchanged;
+}
+
+static inline void plm_mark_unchanged(plm_video_t *self) {
+	if (self->picture_type == PLM_VIDEO_PICTURE_TYPE_PREDICTIVE &&
+		(unsigned)self->mb_row < 11 && (unsigned)self->mb_col < 20) {
+		self->unchanged[self->mb_row] |= 1u << self->mb_col;
+	}
 }
 
 int plm_video_get_width(plm_video_t *self) {
@@ -3047,6 +3075,7 @@ void plm_video_init_frame(plm_video_t *self, plm_frame_t *frame, uint8_t *base) 
 }
 
 void plm_video_decode_picture(plm_video_t *self) {
+	memset(self->unchanged, 0, sizeof(self->unchanged));
 	plm_buffer_skip(self->buffer, 10); // skip temporalReference
 	self->picture_type = plm_buffer_read(self->buffer, 3);
 	plm_buffer_skip(self->buffer, 16); // skip vbv_delay
@@ -3189,6 +3218,7 @@ void plm_video_decode_macroblock(plm_video_t *self) {
 			self->mb_row = self->macroblock_address / self->mb_width;
 			self->mb_col = self->macroblock_address % self->mb_width;
 
+			plm_mark_unchanged(self);
 			plm_video_predict_macroblock(self);
 			increment--;
 		}
@@ -3235,6 +3265,10 @@ void plm_video_decode_macroblock(plm_video_t *self) {
 		? plm_buffer_read_vlc(self->buffer, PLM_VIDEO_CODE_BLOCK_PATTERN)
 		: (self->macroblock_intra ? 0x3f : 0);
 
+	// A zero-motion copy without residual has exactly the previous RGB.
+	if (!cbp && !self->macroblock_intra && self->motion_forward.h == 0 && self->motion_forward.v == 0) {
+		plm_mark_unchanged(self);
+	}
 	for (int block = 0, mask = 0x20; block < 6; block++) {
 		if ((cbp & mask) != 0) {
 			plm_video_decode_block(self, block);

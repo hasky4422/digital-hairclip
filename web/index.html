@@ -15,8 +15,8 @@ figure{margin:1rem 0;display:grid;place-items:center;min-height:5rem;background:
 img,video{max-width:100%;max-height:12rem}p{margin:.55rem 0}small{display:block}
 .studio{background:#fffafc}.tabs,.actions{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}
 .tabs button[aria-pressed=false],.actions button{background:#efe6f7;color:#51356a}
-#stage{aspect-ratio:320/170;display:grid;position:relative;overflow:hidden;border:6px solid #382d48;font-weight:800;font-size:1.3rem}
-#stage img,#stage video,#stage .presetMovie{width:100%;height:100%;max-height:none;object-fit:cover;position:absolute;inset:0}
+:is(#stage,#viewerStage,#resultStage){aspect-ratio:320/170;display:grid;position:relative;overflow:hidden;border:6px solid #382d48;font-weight:800;font-size:1.3rem}
+:is(#stage,#viewerStage,#resultStage) img,:is(#stage,#viewerStage,#resultStage) video,:is(#stage,#viewerStage,#resultStage) .presetMovie{width:100%;height:100%;max-height:none;object-fit:cover;position:absolute;inset:0}
 #cards{padding-left:1.3rem}#cards button{max-width:100%;overflow-wrap:anywhere;text-align:left}
 #cards button[aria-current=true]{outline:2px solid #68478b;outline-offset:2px}
 .studio textarea{min-height:3rem}
@@ -25,7 +25,7 @@ img,video{max-width:100%;max-height:12rem}p{margin:.55rem 0}small{display:block}
 .swatches button[aria-pressed=true]{outline:2px solid #51356a;outline-offset:2px}
 .customColor{display:flex;align-items:center;gap:.55rem;width:max-content}
 .customColor input{width:3rem;height:44px}
-#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
+:is(#stage,#viewerStage,#resultStage) canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
 .filePicker{position:relative;display:inline-grid;place-items:center;min-height:44px;padding:.45rem .85rem;background:#563581;color:white;border-radius:.5rem}
 .filePicker:focus-within{outline:2px solid #51356a;outline-offset:2px}
 .filePicker input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
@@ -58,7 +58,7 @@ button,.filePicker{background:#683951}button:focus-visible,input:focus-visible,t
 .actions button{background:#f2e5ef;color:#573952}
 .studioGrid{display:grid;gap:1rem}.studioGrid>*{min-width:0}
 @media(min-width:720px){.studioGrid{grid-template-columns:1.05fr .95fr;align-items:start}}
-.previewPanel{min-width:0}#stage{margin:.65rem 0;border:8px solid #332837;border-radius:1.25rem;box-shadow:0 8px 0 #d9c4d1}
+.previewPanel{min-width:0}:is(#stage,#viewerStage,#resultStage){margin:.65rem 0;border:8px solid #332837;border-radius:1.25rem;box-shadow:0 8px 0 #d9c4d1}
 .editorPanel{padding:1rem;border-radius:1rem;background:#f8eff4}
 select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99dac;border-radius:.4rem;background:white;color:#302339}
 #cards{display:flex;flex-wrap:wrap;gap:.45rem;padding:0;list-style:none}#cards li{margin:0;max-width:100%}
@@ -76,29 +76,32 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
 .studio small{color:#604f60}
 .libraryThumb img{width:100%;height:100%;object-fit:cover}
 .pixelLoop{position:absolute;inset:0;overflow:hidden}
-#stage .pixelLoop canvas{opacity:0;animation:pixelFrame 1.6s steps(1,end) infinite}
-#stage .pixelLoop canvas:nth-child(1){animation-delay:0s}
-#stage .pixelLoop canvas:nth-child(2){animation-delay:-1.2s}
-#stage .pixelLoop canvas:nth-child(3){animation-delay:-.8s}
-#stage .pixelLoop canvas:nth-child(4){animation-delay:-.4s}
+:is(#stage,#viewerStage,#resultStage) .pixelLoop canvas{opacity:0;animation:pixelFrame 1.6s steps(1,end) infinite}
+:is(#stage,#viewerStage,#resultStage) .pixelLoop canvas:nth-child(1){animation-delay:0s}
+:is(#stage,#viewerStage,#resultStage) .pixelLoop canvas:nth-child(2){animation-delay:-1.2s}
+:is(#stage,#viewerStage,#resultStage) .pixelLoop canvas:nth-child(3){animation-delay:-.8s}
+:is(#stage,#viewerStage,#resultStage) .pixelLoop canvas:nth-child(4){animation-delay:-.4s}
 @keyframes pixelFrame{0%{opacity:1}25%,100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){
-  #stage .pixelLoop canvas{animation:none}
-  #stage .pixelLoop canvas:first-child{opacity:1}
+  :is(#stage,#viewerStage,#resultStage) .pixelLoop canvas{animation:none}
+  :is(#stage,#viewerStage,#resultStage) .pixelLoop canvas:first-child{opacity:1}
 }
 [hidden]{display:none!important}
+.buttonGuide ul{margin:.55rem 0;padding-inline-start:1.15rem;font-size:.88rem}
+.buttonGuide li+li{margin-top:.3rem}
+.developerToggle{display:flex;align-items:center;gap:.5rem;margin:.65rem 0}
+.developerToggle input{width:1.15rem;height:1.15rem;margin:0}
+.buttonReadout{display:grid;gap:.35rem;margin:.6rem 0;font-size:.88rem}
+.buttonReadout div{display:grid;grid-template-columns:4rem minmax(0,1fr);gap:.45rem}
+.buttonReadout dt{font-weight:650}
+.buttonReadout dd{margin:0;overflow-wrap:anywhere}
 .topNav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
 .topNav a{padding:.65rem .85rem;border-radius:.65rem;color:#573952;text-decoration:none}
 .topNav a[aria-current=page]{background:#683951;color:white}
 .wifiPage{max-width:41rem}.wifiPage form{margin:1rem 0}
-.networks{border:0;margin:0;padding:0;min-width:0}
-.networks legend{font-weight:700}
-.network{display:grid;grid-template-columns:auto 1fr;gap:.6rem;align-items:center;border:1px solid #dfd1da;border-radius:.7rem;padding:.6rem;min-height:48px}
-.network:has(input:checked){border-color:#683951;background:#f8edf4}
-.network strong,.network small{display:block;overflow-wrap:anywhere}
-.wifiPage input[type=password]{display:block;width:100%;min-height:44px;padding:.55rem;border:1px solid #b99dac;border-radius:.5rem}
-.wifiPage progress{width:100%;accent-color:#683951}
-#stage{container-type:inline-size;--stage-width:100cqw}.stageText{max-width:100%;font-size:var(--text-size,3.25rem);line-height:1.05;overflow-wrap:anywhere}
+.wifiPage input[type=url]{display:block;width:100%;min-height:44px;padding:.55rem;border:1px solid #b99dac;border-radius:.5rem}
+
+:is(#stage,#viewerStage,#resultStage){container-type:inline-size;--stage-width:100cqw}.stageText{max-width:100%;font-size:var(--text-size,3.25rem);line-height:1.05;overflow-wrap:anywhere}
 .stageText[data-motion=left],.stageText[data-motion=right]{position:absolute;left:100%;max-width:none;width:max-content;white-space:pre;animation:scrollText var(--period) linear infinite}
 .stageText[data-motion=right]{animation-direction:reverse}
 .stageText[data-motion=pulse]{animation:pulseText var(--period) ease-in-out infinite}
@@ -107,10 +110,23 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
 @keyframes pulseText{0%,100%{transform:scale(.9)}50%{transform:scale(1)}}
 @keyframes fadeText{0%,100%{opacity:.2}35%,70%{opacity:1}}
 @media(prefers-reduced-motion:reduce){
-  #stage .stageText{animation:none;position:static;max-width:100%;white-space:pre-wrap}
+  :is(#stage,#viewerStage,#resultStage) .stageText{animation:none;position:static;max-width:100%;white-space:pre-wrap}
 }
 .mobileOnly{display:none}
-@media(min-width:720px){.publishBar{display:contents}}
+@media(min-width:720px){
+  #studioPage{display:flex;flex-direction:column}
+  .deviceTools{order:2}
+  .publishBar{position:sticky;bottom:0;z-index:5;background:#fffafd;padding:.5rem;border-top:1px solid #e5d7df}
+  .publishBar .actions{margin:0;justify-content:flex-end}
+  html{scroll-padding-bottom:7rem}
+  .studio{align-items:start}
+}
+#studioNote:empty{display:none}
+#pending{font-weight:650;color:#834516;font-size:.83rem}
+#pending:not([hidden]){margin-bottom:.3rem}
+#studioNote{line-height:1.3}
+#cards .mini canvas{width:100%;height:100%}
+@media(max-width:360px){.jump{flex-wrap:wrap}.jump #playCards{flex-basis:100%}}
 @media(max-width:719px){
   .mobileOnly{display:inline}
   .desktopOnly{display:none}
@@ -129,7 +145,7 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
   #loadNote:empty,#studioNote:empty{display:none}
   .tabs{gap:.2rem;padding:.22rem}
   .tabs button{flex:1;font-size:.86rem;padding:.35rem}
-  #stage{margin:.55rem 0 .85rem;min-height:0;border-width:5px;border-radius:.85rem;box-shadow:0 4px 0 #d9c4d1}
+  :is(#stage,#viewerStage,#resultStage){margin:.55rem 0 .85rem;min-height:0;border-width:5px;border-radius:.85rem;box-shadow:0 4px 0 #d9c4d1}
   .previewPanel .actions{gap:.35rem}
   .previewPanel .actions button{font-size:.8rem;padding:.35rem .55rem}
   #cards{flex-wrap:nowrap;overflow-x:auto;padding:.2rem .15rem .5rem;margin:.3rem 0 0}
@@ -151,15 +167,126 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
   .wifiPage{padding:.9rem;margin:0}
   .wifiPage p{font-size:.9rem}
 }
+#powerStatus{width:fit-content;max-width:100%;padding:.35rem .7rem;border-radius:1rem;background:#e4eee9;color:#23473b;font-weight:600}
+.editorPanel[hidden]{display:none}
+html{scroll-padding-top:1rem}
+.studio,.studioGrid,.library,.previewPanel,.editorPanel,#studioPage{min-width:0;grid-template-columns:minmax(0,1fr)}
+@media(min-width:720px){.studioGrid{grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr)}}
+.previewHeading,.rowNav,.jump{display:flex;align-items:center;justify-content:space-between;gap:.4rem}
+.previewHeading h2,.library h2{margin:0;font-size:1.1rem}
+.previewHeading a,.jump button,#manual summary{color:#653653;font-weight:650}
+#manual{margin:.5rem 0;padding:.75rem 1rem;line-height:1.45}
+#manual summary{font-size:.92rem}
+#manual ol,.buttonGuide ul{padding-left:1.25rem}
+.rowNav button{background:#efe1eb;color:#573952;min-width:44px;font-weight:700}
+.rowNav strong{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center}
+#stage,#viewerStage{touch-action:pan-y pinch-zoom}
+#cards{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-color:#916380 #f5e9f0;scrollbar-width:thin;padding:.3rem 0 .5rem;margin:.3rem 0}
+#cards li{flex:0 0 6.25rem;min-width:0;scroll-snap-align:center}
+#cards button{display:block;width:100%;padding:.27rem;font-size:.78rem}
+#cards span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:.2rem .1rem}
+#cards .mini{display:grid;place-items:center;aspect-ratio:2;background:#32253f;color:white;border-radius:.35rem;position:relative;font-weight:bold}
+.mini img,.libraryThumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.jump button{font-size:.87rem;background:#f4e6ef;flex:1;padding:.3rem}
+.jump #goLibrary,.libraryCard .include,#saveCatalog{background:#683951;color:white}
+#showCard{background:#f2e5ef;color:#573952}
+.libraryCard .libraryThumb{position:relative;padding:0}
+.libraryCard .libraryThumb:after{content:'↗';position:absolute;right:.2rem;bottom:.2rem;color:white;background:#26152ace;padding:.1rem .3rem;border-radius:.4rem}
+.libraryCard[data-listed]{border-color:#58957a;background:#f0faf6}
+.libraryCard[data-listed] .include{background:#d5eee3;color:#164c38}
+.libraryMeta,#studioNote,#viewerName,#devNote{overflow-wrap:anywhere}
+:is(#viewer,#resultDialog){width:min(94vw,31rem);max-height:90dvh;border:0;border-radius:1.2rem;padding:1rem;background:#fffafd;color:#382438;overscroll-behavior:contain}
+:is(#viewer,#resultDialog)::backdrop{background:#211429ac}
+#viewerAdd{width:100%;margin-top:.8rem}
+#viewerName{margin:.7rem 0 0;font-size:1.08rem}
+#viewerInfo,.hint{color:#74546c;font-size:.84rem;line-height:1.4}
+#viewerStage{margin-bottom:1rem}
+body:has(dialog[open]){overflow:hidden}
+@media(prefers-reduced-motion:no-preference){.arrived{animation:arrive .5s ease-out}@keyframes arrive{from{transform:translateY(.55rem);opacity:.55}}}
+#manual h3{margin:1rem 0 .3rem}
+.diagrams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;max-width:36rem;margin-top:.8rem}
+.diagrams>div{border-radius:.9rem;padding:.5rem;border:2px solid #efe4eb;font-size:.86rem}
+.diagrams .connected{border-color:#713b63;background:#fcf4fa}
+.diagrams small{color:#73556b}
+.board{display:flex;align-items:stretch;gap:.25rem;margin:.6rem 0;padding:.28rem;background:#302438;color:white;border-radius:.6rem;min-height:6rem}
+.glass{display:grid;place-items:center;flex:1;border-radius:.32rem;background:linear-gradient(135deg,#55374e,#89576d);font-size:.72rem}
+.keys{display:grid;justify-items:center;align-content:space-between;font-size:.6rem}
+.diagrams b{display:inline-grid;place-items:center;width:1.5rem;height:1.5rem;border-radius:50%;font-size:.75rem;margin:.1rem;color:#362239;background:#a9e7de}
+.keys b:last-child{background:#ffcb92}
+.diagrams>div>div:last-child b{background:#ffcb92}
+.instructions h4,.steps strong{display:block;color:#683951;margin:.85rem 0 .2rem}
+.instructions div{display:grid;grid-template-columns:5.2rem 1fr;border-top:1px solid #eee4eb;padding:.4rem 0;font-size:.9rem}
+#manual,#wifiPage{overflow-wrap:anywhere}
+@media(max-width:360px){#manual{padding:.6rem}.diagrams>div{padding:.3rem}.board{gap:.15rem;padding:.2rem}.glass{font-size:.66rem}}
+#wifiUpdate{color:white;background:#683951}
+#otaStatus,#wifiStatus:not(:empty){padding:.75rem;border-radius:.6rem;background:#f7ebf3}
+#manifestUrl{box-sizing:border-box;font-size:1rem}#otaProgress{width:100%;accent-color:#683951}
+body{--accent:#683951;--dock:calc(4.35rem + env(safe-area-inset-bottom));background:#f7f0f5;color:#2d2031}
+main{padding-top:max(.8rem,env(safe-area-inset-top));padding-bottom:calc(var(--dock) + 1rem)}
+.mast{display:flex;justify-content:space-between;align-items:center;gap:.4rem;margin-bottom:.65rem}
+.mast h1{margin:0;font-size:clamp(1.3rem,6vw,2rem);letter-spacing:-.035em}
+#connection{background:#f2e1dc;color:#86432f;font-size:.8rem;border-radius:2rem;padding:.35rem .7rem;white-space:nowrap}
+#connection[data-on]{background:#dcefe6;color:#15543c}
+#connection:before,#liveCard:before{content:"";display:inline-block;vertical-align:middle;width:.48rem;height:.48rem;border-radius:100%;background:currentColor;margin-right:.4rem}
+.topNav{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;z-index:10;height:var(--dock);box-sizing:border-box;gap:.12rem;margin:0;background:#fffbfd;border-top:1px solid #eadfe6;border-bottom:0;box-shadow:0 -5px 20px #3c1d370a;padding:.35rem max(.35rem,calc(50vw - 29rem)) calc(.35rem + env(safe-area-inset-bottom))}
+.topNav a{display:flex;min-width:0;flex-direction:column;justify-content:center;align-items:center;padding:.32rem 0;gap:.15rem;font-size:clamp(.66rem,2.85vw,.88rem);font-weight:600;min-height:46px}
+.topNav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.topNav a[aria-current=page]{background:#f0e0eb;color:#63304f}
+.topNav #navStudio{position:relative}
+#navStudio[data-dirty]:after{content:"";position:absolute;top:.5rem;left:calc(50% + 14px);width:.44rem;height:.44rem;background:#ba5b19;border-radius:50%}
+#studioPage{padding-bottom:0}
+#studioControls{margin:0;gap:.55rem}
+#liveCard{color:#1c6249;margin:.15rem 0;font-size:.84rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#draftNote{max-width:54%;font-size:.72rem;color:#72546c;text-align:right}
+#cards .mini{position:relative}
+#cards button{position:relative;user-select:none;-webkit-touch-callout:none}
+#cards button[data-live] .mini:before{position:absolute;content:"";top:.24rem;left:.25rem;width:.6rem;height:.6rem;background:#0eb67b;box-shadow:0 0 0 2px white;border-radius:50%;z-index:1}
+#cards .grip{display:grid;place-items:center;position:absolute;top:0;right:0;background:#28172bba;border-radius:.4rem;color:white;line-height:1;width:2.15rem;height:2.15rem;touch-action:none;cursor:grab;font-size:1.35rem}
+#cards li:only-child .grip{display:none}
+#cards.dragging{scroll-snap-type:none;scroll-behavior:auto}
+#cards li.moving{opacity:.45}
+#cards li.target{outline:2px dashed #823966;border-radius:.55rem}
+#dragHint{display:block;margin-bottom:.45rem;font-size:.75rem}
+#studioPage .publishBar{bottom:var(--dock);background:#fffbfd;padding-bottom:.5rem}
+#studioNote:empty,#loadNote:empty,.librarySave small:empty{display:none}
+.librarySave{display:grid;gap:.45rem;margin:.45rem 0 .85rem;min-width:0}
+.librarySave button,.librarySave .filePicker{width:100%;margin:0;box-sizing:border-box;font-weight:600;color:white;background:#683951}
+.librarySave small{overflow-wrap:anywhere;line-height:1.35}
+.librarySave button[data-done]{background:#dcefe6;color:#15543c}
+.librarySave button[data-done]+small{color:#15543c}
+.librarySave button:disabled{opacity:1;background:#eee1eb;color:#58384c}
+.librarySave small[data-error]{color:#932740}
+.libraryCard[data-saved]{outline:3px solid #237453;outline-offset:2px}
+#draftNameGroup,#importModeGroup{display:grid;gap:.25rem}
+#draftName{width:100%;box-sizing:border-box;min-height:44px;border-radius:.6rem;padding:.5rem;font:inherit;border:1px solid #c6a7b8}
+#libraryPanel{min-width:0}
+body[data-page=library] :is(.studioGrid,.tabs,#liveCard,.publishBar .actions,#pending){display:none}
+body[data-page=library] .library{border:0;padding:0}
+body[data-page=library] .publishBar:not(:has(#studioNote:not(:empty))){display:none}
+.filterBar{display:grid;grid-template-columns:1fr 1fr;gap:.32rem;padding-bottom:.5rem}
+.filterBar button,#backToLane,#previewCompression,#resetLane{color:#60354f;background:#f1e5ed;font-size:.87rem}
+.filterBar button[aria-pressed=true]{background:#683951;color:white}
+.libraryCard[data-live] .libraryMeta:before{content:"● На экране";color:#165740;font-weight:700;font-size:.75rem}
+#deviceTools,#settingsTools{margin:0}
+#settingsTools section,#manual,#deviceTools details{margin:0 0 .75rem}
+#deviceIdentity{font-weight:650;overflow-wrap:anywhere}
+#settingsTools h2{font-size:1.15rem}
+#resultStage{margin-bottom:1.2rem}
+#resultInfo{font-weight:600;line-height:1.4;white-space:pre-line}
+#previewCompression{margin:.4rem 0;width:100%}
+@media(min-width:720px){.filterBar{grid-template-columns:repeat(4,1fr)}#studioPage .publishBar{border-radius:1rem;box-shadow:0 -4px 16px #4b14320d}.libraryGrid{grid-template-columns:repeat(auto-fill,minmax(10rem,1fr))}}
+@media(max-width:719px){body[data-page=studio] #studioPage{padding-bottom:8rem}html{scroll-padding-bottom:calc(var(--dock) + 8rem)}.jump button{font-size:.79rem}.previewHeading h2{font-size:.96rem}#studioPage .publishBar{box-shadow:none}}
 </style>
 <main>
-<h1>Студия заколки</h1>
+<header class="mast"><h1 id="pageTitle">Лента</h1><button id="connection" title="Обновить состояние">Подключение…</button></header>
 <nav class="topNav" aria-label="Разделы редактора">
-<a id="navStudio" href="#studio">Ленты</a>
-<a id="navWifi" href="#wifi">Wi‑Fi и обновление</a>
+<a id="navStudio" href="#studio"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8 4v16M16 4v16M3 10h5m8 0h5"/></svg>Лента</a>
+<a id="navLibrary" href="#library"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Библиотека</a>
+<a id="navDevice" href="#device"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M17 6v12M20 10h-1m1 4h-1"/></svg>Заколка</a>
+<a id="navWifi" href="#settings"><svg viewBox="0 0 24 24"><path d="M3 8h5m4 0h9M3 16h10m4 0h4"/><circle cx="10" cy="8" r="2.5"/><circle cx="15" cy="16" r="2.5"/></svg>Настройки</a>
 </nav>
 <div id="studioPage">
-<div class="deviceTools" id="deviceTools">
+<div class="deviceTools" id="deviceTools" hidden><p id="deviceIdentity"></p>
 <div class="storagePanel">
 <dl class="memoryReadout" aria-label="Память заколки, занято из доступного" aria-live="polite">
 <div><dt>Файлы</dt><dd><meter id="storageMeter" min="0" max="100" hidden aria-label="Занято места для файлов"></meter><span id="storageText">—</span></dd></div>
@@ -169,49 +296,27 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
 <p class="memoryHint">Файлы хранят карточки, ОЗУ нужна для их показа и работы Wi-Fi.</p>
 </div>
 <details class="deviceCards"><summary>Что хранится на заколке</summary><p id="deviceCardsNote" role="status" hidden></p><div id="deviceCards"></div></details>
-<details id="batteryLogs"><summary>Журнал аккумулятора</summary>
-<p id="batteryCalibration" hidden></p>
-<button type="button" id="resetBatteryCalibration" hidden>Сбросить автообучение</button>
-<p>Дважды нажми USER без USB, чтобы начать или остановить запись расхода.</p>
-<p><strong>Тест заряда.</strong> Дважды нажми BOOT без USB и подключи зарядку после появления TST. Когда красный светодиод погаснет, снова дважды нажми BOOT. Затем отключи USB, подожди несколько секунд и ещё раз дважды нажми BOOT.</p>
-<div class="actions" id="batteryLog">
-<button type="button" id="downloadBatteryLog">Скачать CSV расхода</button>
-<button type="button" data-delete-log="" aria-label="Удалить текущий журнал">Удалить CSV</button>
-</div>
-<div class="actions">
-<button type="button" id="readChargeTest">Результат заряда</button>
-<a id="chargeLog" href="/api/charge-log.csv" download hidden>Скачать CSV заряда</a>
-<button type="button" data-delete-log="charge" aria-label="Удалить журнал заряда" hidden>Удалить</button>
-</div>
-<div class="actions" id="previousBatteryLog" hidden>
-<a href="/api/battery-log.csv?previous=1" download>Скачать журнал прошлой версии</a>
-<button type="button" data-delete-log="1" aria-label="Удалить журнал прошлой версии">Удалить</button>
-</div>
-<div class="actions" id="batteryLogV2" hidden>
-<a href="/api/battery-log.csv?previous=2" download>Скачать журнал без температуры</a>
-<button type="button" data-delete-log="2" aria-label="Удалить журнал без температуры">Удалить</button>
-</div>
-<p id="batteryLogNote" role="status"></p>
-</details>
+<button type="button" id="guideLink">Схема кнопок →</button>
+<p id="powerStatus" hidden></p>
 <label for="brightness">Яркость заколки <output id="brightnessValue">—</output></label>
 <input id="brightness" type="range" min="1" max="16" value="16" disabled>
 </div>
 <p id="loadNote" role="status"></p><button type="button" id="retryLists" hidden>Загрузить списки ещё раз</button>
 <section class="studio" id="studioControls" inert>
 
-<div class="tabs" aria-label="Выбор ленты">
+<p id="liveCard" hidden></p><div class="tabs" aria-label="Выбор ленты">
 <button id="screenTab" aria-pressed="true">Лента экрана</button>
 <button id="moodTab" aria-pressed="false">Настроения</button>
 </div>
-<div class="studioGrid"><div class="previewPanel"><div class="previewHeading"><h2 id="activeHeading">Активная лента</h2><a class="mobileOnly" href="#deviceTools">Заколка</a></div><figure id="stage" aria-label="Предпросмотр карточки"></figure>
-<div class="actions">
-<button id="nextCard"><span class="desktopOnly">Next →</span><span class="mobileOnly">Дальше →</span></button>
-<button id="playCards">Играть ленту</button>
-<button id="addCard">Добавить карточку</button>
-</div>
-<ol id="cards"></ol></div><div class="editorPanel"><h3>Настройки карточки</h3>
+<div class="studioGrid"><div class="previewPanel"><div class="previewHeading"><h2 id="activeHeading">Активная лента</h2><small id="draftNote" role="status"></small></div><figure id="stage" aria-label="Предпросмотр карточки"></figure>
+<div class="rowNav"><button id="prevCard" aria-label="Предыдущая карточка">←</button><strong id="chosen" aria-live="polite"></strong><button id="nextCard" aria-label="Следующая карточка">→</button></div>
+<ol id="cards" aria-label="Карточки по порядку"></ol>
+<button id="resetLane" type="button" hidden>Вернуть ленту с заколки</button>
+<small id="dragHint" class="hint">Перетаскивание за ⠿ меняет порядок.</small>
+<div class="jump"><button id="goLibrary">Библиотека</button><button id="addCard">+ Карточка</button><button id="playCards">Старт</button></div>
+</div><div class="editorPanel"><h3>Настройки карточки</h3>
 <label for="cardKind">Тип карточки</label>
-<select id="cardKind"><option value="text">Текст</option><option value="image">Картинка</option><option value="animation">Анимация</option></select>
+<select id="cardKind"><option value="image">Картинка или анимация</option><option value="text">Текст</option></select>
 <div id="textSettings">
 <label for="cardText">Текст карточки</label>
 <textarea id="cardText"></textarea>
@@ -231,51 +336,172 @@ select,input[type=number]{min-height:44px;padding:.35rem;border:1px solid #b99da
 <div id="mediaSettings" hidden>
 <label class="filePicker">Выбрать файл<input id="mediaFile" type="file"></label>
 <small id="fileNote" role="status"></small>
+<label id="draftNameGroup" hidden>Название<input id="draftName" maxlength="100"></label>
+<label id="videoModeGroup" hidden>Сжатие видео<select id="videoMode">
+<option value="balanced">Баланс · 30 кадр/с</option><option value="quality">Высокое качество · 30 кадр/с</option>
+<option value="compact">Компактное · 30 кадр/с</option><option value="smooth">Покадровое JPEG · до 5 МБ</option>
+</select></label>
+<button id="previewCompression" type="button" hidden>Посмотреть после сжатия</button>
+<dialog id="resultDialog" aria-labelledby="resultTitle"><div class="rowNav"><b id="resultTitle">После сжатия</b><button id="closeResult">Закрыть</button></div>
+<figure id="resultStage"></figure><p id="resultInfo" role="status"></p>
+<small class="hint">Предпросмотр на телефоне. Файл ещё не записан на заколку.</small></dialog>
+<button id="compareCompression" type="button" hidden>Сравнить сжатие A/B/C</button>
+</div>
+<div class="librarySave">
+<button id="saveTemplate" type="button">Сохранить в библиотеку</button>
+<small id="saveResult" role="status"></small>
 </div>
 <div id="durationGroup"><label for="duration">Время показа, с</label><input id="duration" type="number" min="1" max="60" step="1"></div>
 <div class="actions">
-<button id="moveUp">Выше</button><button id="moveDown">Ниже</button><button id="removeCard">Удалить</button>
-<button id="saveTemplate" type="button">Сохранить в библиотеку</button>
+<button id="moveUp">← Раньше</button><button id="moveDown">Позже →</button><button id="removeCard">Убрать из ленты</button>
 </div>
-</div></div><div class="library" id="library"><h2>Библиотека заготовок</h2><button type="button" id="undoLibraryDelete" hidden>Вернуть заготовку</button><div class="libraryGrid" id="libraryGrid"></div></div><div class="publishBar"><p id="studioNote" role="status"></p>
+</div></div><div class="library" id="libraryPanel" hidden>
+<div class="librarySave" id="importPanel" hidden>
+<label class="filePicker">+ Добавить файл<input type="file" id="importFile"></label>
+<small id="importName"></small>
+<label id="importModeGroup" hidden>Сжатие видео<select id="importMode"></select></label>
+<button type="button" id="importSave" hidden>Сохранить в библиотеку</button>
+<small id="importResult" role="status"></small>
+</div>
+<div class="filterBar" aria-label="Фильтр библиотеки">
+<button data-filter="all" aria-pressed="true">Все</button><button data-filter="image" aria-pressed="false">Картинки</button>
+<button data-filter="animation" aria-pressed="false">Анимации</button><button data-filter="unused" aria-pressed="false">Не в ленте</button>
+</div><div class="previewHeading"><b id="resultCount"></b><button id="backToLane">К ленте →</button></div>
+<p class="hint">Касание открывает просмотр. Номер — место в ленте экрана.</p>
+<dialog id="viewer" aria-labelledby="viewerName">
+<div class="rowNav"><b id="viewerIndex"></b><button id="viewerClose">Закрыть</button></div>
+<figure id="viewerStage"></figure>
+<div class="rowNav"><button id="viewerPrev" aria-label="Предыдущий файл">←</button><strong id="viewerInfo"></strong><button id="viewerNext" aria-label="Следующий файл">→</button></div>
+<h3 id="viewerName" aria-live="polite"></h3><button id="viewerAdd"></button>
+</dialog><button type="button" id="undoLibraryDelete" hidden>Вернуть заготовку</button><div class="libraryGrid" id="libraryGrid"></div></div><div class="publishBar"><small id="pending" hidden></small><p id="studioNote" role="status"></p>
 <div class="actions">
-<button id="showCard" type="button">Показать карточку на заколке</button>
-<button id="saveCatalog" type="button">Сохранить список</button>
+<button id="showCard" type="button">Показать сейчас</button>
+<button id="saveCatalog" type="button">Сохранить ленту</button>
 </div>
 </div></section>
 </div>
-<section class="wifiPage" id="wifiPage" aria-labelledby="wifiHeading" hidden>
-<h2 id="wifiHeading">Wi‑Fi и обновление</h2>
-<p>Чтобы открыть Wi‑Fi, трижды нажми кнопку питания: USER на левой заколке, BOOT на правой.</p>
-<form id="wifiForm">
-<fieldset class="networks" id="wifiNetworks">
-<legend>Сети 2,4 ГГц</legend>
-<div id="wifiChoices"></div>
-</fieldset>
-<div class="actions"><button type="button" id="wifiScan">Обновить список</button></div>
-<div id="wifiPasswordBox" hidden>
-<label for="wifiPassword">Пароль Wi‑Fi</label>
-<input id="wifiPassword" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+<div id="settingsTools" hidden><details id="manual"><summary>Инструкция · кнопки и лента</summary>
+<h3>Кнопки заколки</h3>
+<p class="hint">Вид со стороны экрана. Разъём USB‑C расположен между кнопками. Верх и низ указаны как на схемах.</p>
+<div class="diagrams">
+<div id="leftGuide"><strong>Левая</strong><small>USB‑C справа</small>
+<div class="board left"><div class="glass">Экран</div><div class="keys"><b>0</b><span>USB‑C</span><b>14</b></div></div>
+<div><b>0</b> Выбор</div><div><b>14</b> Питание</div>
 </div>
-<button type="submit" id="wifiConnect" disabled>Подключиться</button>
-</form>
-<p id="wifiStatus" role="status" aria-live="polite"></p>
-<button type="button" id="wifiDisconnect" hidden disabled>Выключить интернет</button>
-<hr>
-<h3>Прошивка</h3>
-<p>Заколка проверит версию и скачает прошивку по HTTPS. Файл на iPhone скачивать не нужно.</p>
-<button type="button" id="wifiUpdate" disabled>Обновить прошивку</button>
-<p id="otaStatus" role="status" aria-live="polite"></p>
-<progress id="otaProgress" max="100" aria-label="Скачивание прошивки" hidden></progress>
-</section>
+<div id="rightGuide"><strong>Правая</strong><small>USB‑C слева</small>
+<div class="board right"><div class="keys"><b>14</b><span>USB‑C</span><b>0</b></div><div class="glass">Экран</div></div>
+<div><b>14</b> Выбор</div><div><b>0</b> Питание</div>
+</div>
+</div>
+<p id="sideGuide" class="hint"></p>
+<div class="instructions">
+<h4>Верхняя кнопка · выбор</h4>
+<div><b>1 раз</b>Следующая карточка</div>
+<div><b>3 раза</b>Лента экрана ↔ настроения</div>
+<div><b>1 сек.</b>Удержать и отпустить — закрепить карточку при запуске</div>
+<h4>Нижняя кнопка · питание</h4>
+<div><b>3 раза</b>Вход в редактор или выход</div>
+<div><b>3 сек.</b>Выключение заколки</div>
+<h4>Включение и заряд</h4>
+<div><b>14 · 3 сек.</b>Включение. На левой — нижняя кнопка, на правой — верхняя</div>
+<div><b>Обе сразу</b>Короткое нажатие показывает заряд</div>
+</div>
+<p class="hint">14 = USER, 0 = BOOT. Боковая кнопка RST перезапускает плату.</p>
+<h3>Редактор</h3>
+<p>После трёх быстрых нажатий нижней кнопки на экране появляются имя сети и пароль. Подключение к HairClip → Safari → 192.168.4.1. Сеанс завершается через 5 минут без действий.</p>
+<div class="steps">
+<p><strong>Из библиотеки</strong>Миниатюра → просмотр → «В ленту». Номер на кнопке ведёт к уже добавленной карточке.</p>
+<p><strong>С телефона</strong>«Библиотека» → «+ Добавить файл» → «Сохранить в библиотеку». Дождитесь зелёной кнопки «✓ В библиотеке · Открыть». Она ведёт к сохранённой карточке.</p>
+<p><strong>Сразу в ленту</strong>«+ Карточка» → «Выбрать файл» → «Сохранить ленту». Для видео до 30 секунд можно выбрать режим сжатия.</p>
+<p><strong>Лента</strong>Зелёная точка — карточка на заколке. Тёмная рамка — выбранная карточка. Перетаскивание за ⠿ меняет порядок.</p>
+<p><strong>Черновики</strong>Изменения хранятся в этом браузере отдельно для каждой заколки. «Вернуть ленту с заколки» заменит черновик выбранной ленты сохранёнными карточками. После включения заколка пропускает закреплённые карточки вне сохранённой ленты.</p>
+<p><strong>Видео</strong>Начните с режима «Баланс». «Высокое качество» сохраняет больше деталей, «Компактное» экономит место. Все три используют MPEG-1 до 3 МБ при 30 кадрах/с. Запасной режим JPEG допускает до 5 МБ. «Посмотреть после сжатия» показывает файл до отправки.</p>
+<p><strong>Порядок показа</strong>Свайп или стрелки → «Раньше» / «Позже» → «Сохранить ленту». В каждой ленте до 12 карточек.</p>
+<p><strong>Показать сейчас</strong>На экран выводится одна карточка. Для записи всей ленты нужна кнопка «Сохранить ленту».</p>
+<p><strong>Удаление</strong>«Убрать из ленты» оставляет файл в библиотеке. «Удалить файл» освобождает память и убирает файл из лент.</p>
+</div>
+</details>
+<section class="wifiPage" id="wifiPage" aria-labelledby="wifiHeading" hidden>
+<h2 id="wifiHeading">Обновление прошивки</h2>
+<p id="otaStatus" role="status">Проверка версии…</p>
+<p>Оставайтесь в сети заколки и включите мобильный интернет. Safari скачает прошивку с GitHub после подтверждения установки.</p>
+<button id="wifiUpdate" disabled>Проверить обновления</button>
+<p id="wifiStatus" role="status"></p>
+<progress id="otaProgress" hidden max="100" aria-label="Передача прошивки"></progress>
+<p class="hint">Во время установки страница должна оставаться открытой. Библиотека и настройки сохраняются.</p>
+<details id="updateSource"><summary>Источник обновлений</summary>
+<label for="manifestUrl">Адрес manifest.json</label>
+<input id="manifestUrl" type="url" inputmode="url" placeholder="https://…" autocomplete="off" spellcheck="false" autocapitalize="none">
+<button type="button" id="defaultUpdateSource" hidden>Вернуть GitHub</button>
+<small>Для установки нужна подписанная сборка Digital HairClip. Адрес без параметров сохраняется в этом браузере после успешной проверки.</small>
+</details>
+</section><section><label class="developerToggle"><input id="developerMode" disabled type="checkbox" aria-controls="developerPanel">Режим разработчика</label>
+<small id="devNote" role="status">Двойные нажатия для диагностики. Отключение завершает активный тест.</small>
+<div id="developerPanel" hidden>
+<details id="buttonDebug"><summary>Диагностика кнопок</summary>
+<dl class="buttonReadout">
+<div><dt>USER</dt><dd id="debugUser">—</dd></div>
+<div><dt>BOOT</dt><dd id="debugBoot">—</dd></div>
+<div><dt>Обе</dt><dd id="debugBoth">—</dd></div>
+</dl>
+<p id="debugButtonsNote" role="status"></p>
+</details>
+<details id="batteryLogs"><summary>Журнал аккумулятора</summary>
+<p id="batteryCalibration" hidden></p>
+<button type="button" id="resetBatteryCalibration" hidden>Сбросить автообучение</button>
+<p>USER (14) × 2 без USB — начало или завершение записи расхода.</p>
+<p><strong>Тест заряда.</strong> BOOT (0) × 2 без USB → после TST подключение зарядки → после выключения красного индикатора BOOT × 2 → отключение USB → через несколько секунд BOOT × 2.</p>
+<div class="actions" id="batteryLog">
+<button type="button" id="downloadBatteryLog">Скачать CSV расхода</button>
+<button type="button" data-delete-log="" aria-label="Удалить текущий журнал">Удалить CSV</button>
+</div>
+<div class="actions">
+<button type="button" id="readChargeTest">Результат заряда</button>
+<a id="chargeLog" href="/api/charge-log.csv" download hidden>Скачать CSV заряда</a>
+<button type="button" data-delete-log="charge" aria-label="Удалить журнал заряда" hidden>Удалить</button>
+</div>
+<div class="actions" id="previousBatteryLog" hidden>
+<a href="/api/battery-log.csv?previous=1" download>Скачать журнал прошлой версии</a>
+<button type="button" data-delete-log="1" aria-label="Удалить журнал прошлой версии">Удалить</button>
+</div>
+<div class="actions" id="batteryLogV2" hidden>
+<a href="/api/battery-log.csv?previous=2" download>Скачать журнал без температуры</a>
+<button type="button" data-delete-log="2" aria-label="Удалить журнал без температуры">Удалить</button>
+</div>
+<div class="actions" id="batteryLogV3" hidden>
+<a href="/api/battery-log.csv?previous=3" download>Скачать журнал без метрик показа</a>
+<button type="button" data-delete-log="3" aria-label="Удалить журнал без метрик показа">Удалить</button>
+</div>
+<div class="actions" id="batteryLogV4" hidden>
+<a href="/api/battery-log.csv?previous=4" download>Скачать журнал сборок 39–51</a>
+<button type="button" data-delete-log="4" aria-label="Удалить журнал сборок 39–51">Удалить</button>
+</div>
+<p id="batteryLogNote" role="status"></p>
+</details>
+</div>
+</section></div>
 </main>
 <script src="gif-decoder.js"></script>
 <script src="mpeg-preview.js"></script>
+<script src="mpeg-encoder.js"></script>
 <script>
 const byId = id => document.getElementById(id);
 const refresh = byId('refresh');
 
 function showMemory(state) {
+  updateConnection(state);
+  const live = byId('liveCard');
+  live.hidden = typeof state?.externalPower !== 'boolean';
+  const preset = state?.displayPreset && pinterestTemplates.find(item => item.source.split('/').at(-2) === state.displayPreset);
+  live.textContent = 'На экране заколки · ' + (savedName({media:state?.displayMedia,preset:state?.displayPreset}) || state?.displayName || state?.statusText || preset?.name || (state?.displayMedia ? 'Файл ' + state.displayMedia.slice(0, 8) : '—'));
+  live.title = live.textContent;
+  const power = byId('powerStatus');
+  power.hidden = typeof state?.externalPower !== 'boolean';
+  const level = Number.isInteger(state?.batteryPercent) && state.batteryPercent >= 0 && state.batteryPercent <= 100
+    ? '≈' + state.batteryPercent + '%' : '';
+  power.textContent = state?.externalPower
+    ? (level ? 'USB · до подключения ' + level : 'USB · замер доступен без кабеля')
+    : (level ? 'Аккумулятор · ' + level : 'Аккумулятор · ждём замер');
   function update(id, memory) {
     const meter = byId(id + 'Meter');
     const known = Number.isFinite(memory?.totalBytes) && memory.totalBytes > 0 &&
@@ -295,10 +521,11 @@ async function request(path, options, timeoutMs = 6000) {
     const response = await fetch(path, { ...options, cache: 'no-store', signal: controller.signal });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
+      if (body.error === 'library_full') throw new Error('Библиотека заполнена. Освободите место и повторите сохранение.');
       if (body.error === 'media_storage_full') throw new Error('В памяти заколки не хватает места для этого файла.');
       if (body.error === 'storage_write_failed') throw new Error('Заколка не смогла записать настройки в память.');
-      if (body.error === 'battery_log_active') throw new Error('Сначала останови запись двойным нажатием USER.');
-      if (body.error === 'charge_test_active') throw new Error('Сначала заверши тест заряда.');
+      if (body.error === 'battery_log_active') throw new Error('Для остановки записи — USER × 2.');
+      if (body.error === 'charge_test_active') throw new Error('Идёт тест заряда.');
       throw new Error('Ошибка запроса (HTTP ' + response.status + ')');
     }
     return await response.json();
@@ -313,12 +540,15 @@ function showBatteryLogs(state) {
   document.querySelector('[data-delete-log="charge"]').hidden = !state.chargeLog;
   byId('previousBatteryLog').hidden = !state.previousBatteryLog;
   byId('batteryLogV2').hidden = !state.batteryLogV2;
+  byId('batteryLogV3').hidden = !state.batteryLogV3;
+  byId('batteryLogV4').hidden = !state.batteryLogV4;
   const calibration = byId('batteryCalibration');
   calibration.hidden = !Number.isInteger(state.batteryTopMv);
   if (!calibration.hidden) {
     const reference = state.batteryTopMv ? 'Верхняя точка около ' + state.batteryTopMv + ' мВ.' : 'Верхняя точка пока не обучена.';
-    const progress = state.batteryTopSamples ? ' Близких замеров ' + state.batteryTopSamples + ' из 3.' : '';
-    calibration.textContent = reference + progress;
+    const progress = ' Близких замеров: ' + (state.batteryTopSamples || 0) + ' из 3.';
+    const stages = {idle:'Ожидание USB.', charging:'Идёт отсчёт 5 минут питания.', armed:'Сеанс учтён. Ожидаем отключения USB.', settling:'Ожидаем замера на аккумуляторе с выключенным Wi-Fi.', short_charge:'Питание было подключено слишком коротко.', outside_range:'Напряжение после отключения вне диапазона обучения.', sampled:'Замер после отключения обработан.', storage_error:'Ошибка сохранения сеанса.'};
+    calibration.textContent = reference + progress + ' ' + (stages[state.batteryLearningStatus] || '');
   }
   byId('resetBatteryCalibration').hidden = !(state.batteryTopMv || state.batteryTopSamples);
 }
@@ -329,6 +559,7 @@ async function updateStorage() {
   try {
     const state = await request('/api/state');
     showMemory(state);
+    if (!changingMode) reflectMode(state);
     showBatteryLogs(state);
     if (Number.isInteger(state.brightness)) displayBrightness(state.brightness);
   } catch {
@@ -337,7 +568,89 @@ async function updateStorage() {
     refresh.disabled = false;
   }
 }
-refresh.addEventListener('click', updateStorage);
+
+const developerToggle = byId('developerMode');
+const developerPanel = byId('developerPanel');
+const buttonDebug = byId('buttonDebug');
+let changingMode = false;
+let debugButtonTimer;
+let debugButtonRun = 0;
+
+function setDebugText(id, value) {
+  const element = byId(id);
+  if (element.textContent !== value) element.textContent = value;
+}
+
+function refreshButtonDiagnostics() {
+  clearTimeout(debugButtonTimer);
+  const run = ++debugButtonRun;
+  if (developerPanel.hidden || !buttonDebug.open || byId('settingsTools').hidden || document.hidden) return;
+  const labels = ['—', '×1', '×2', '×3', 'удержание'];
+  async function poll() {
+    try {
+      const data = await request('/api/debug/buttons', {}, 2000);
+      if (run !== debugButtonRun) return;
+      for (const [name, id] of [['user', 'debugUser'], ['boot', 'debugBoot']]) {
+        const button = data[name];
+        const role = data.power.toLowerCase() === name ? 'питание' : 'выбор';
+        const level = button.down ? 'нажата' : 'отпущена';
+        setDebugText(id, role + ' · ' + level + ' · ' + labels[button.action] + ' · событий ' + button.count);
+      }
+      setDebugText('debugBoth', 'Показ заряда · событий ' + data.bothCount);
+      setDebugText('debugButtonsNote', 'Подключено');
+    } catch {
+      if (run !== debugButtonRun) return;
+      for (const id of ['debugUser', 'debugBoot', 'debugBoth']) setDebugText(id, '—');
+      setDebugText('debugButtonsNote', 'Нет данных. Нет связи с диагностикой кнопок.');
+    }
+    if (run === debugButtonRun) debugButtonTimer = setTimeout(poll, 750);
+  }
+  setDebugText('debugButtonsNote', 'Ожидаю данные…');
+  poll();
+}
+
+byId('guideLink').onclick = () => {
+  byId('manual').open = true;
+  location.hash = 'settings';
+};
+function reflectMode(state) {
+  if (state.side) {
+    byId('deviceIdentity').textContent = (state.side === 'right' ? 'Правая заколка' : 'Левая заколка') + (state.clipId ? ' · ' + state.clipId : '');
+    const right = state.side === 'right';
+    byId('sideGuide').textContent = right ? 'Подключена правая заколка' : 'Подключена левая заколка';
+    byId('rightGuide').classList.toggle('connected',right);
+    byId('leftGuide').classList.toggle('connected',!right);
+  }
+  const enabled = state.developerMode === true;
+  developerToggle.disabled = typeof state.developerMode !== 'boolean';
+  developerToggle.checked = enabled;
+  if (developerPanel.hidden === enabled) {
+    developerPanel.hidden = !enabled;
+    refreshButtonDiagnostics();
+  }
+}
+developerToggle.onchange = async () => {
+  const enabled = developerToggle.checked;
+  developerToggle.disabled = changingMode = true;
+  const note = byId('devNote');
+  note.textContent = 'Применяем…';
+  try {
+    const result = await request('/api/developer', {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled})});
+    if (result.developerMode !== enabled) throw new Error();
+    reflectMode(result);
+    note.textContent = enabled ? 'Двойные нажатия включены. Отключение завершит текущий тест.' : 'Двойные нажатия отключены. Записи сохранены.';
+    showBatteryLogs(result);
+  } catch {
+    developerToggle.checked = !developerPanel.hidden;
+    note.textContent = 'Нет подтверждения. Доступно обновление показаний.';
+  } finally { changingMode = developerToggle.disabled = false; }
+};
+buttonDebug.addEventListener('toggle', refreshButtonDiagnostics);
+document.addEventListener('visibilitychange', refreshButtonDiagnostics);
+refresh.addEventListener('click', () => { updateStorage(); updateDeviceCards(); });
+if (location.protocol !== 'file:') setInterval(() => {
+  if (!document.hidden && !starting && !byId('saveCatalog').disabled && !refresh.disabled && document.activeElement !== byId('brightness')) updateStorage();
+}, 5000);
 byId('batteryLogs').addEventListener('toggle', event => {
   if (event.currentTarget.open) updateStorage();
 });
@@ -412,7 +725,7 @@ byId('readChargeTest').onclick = async event => {
     const rate = Math.round((charge.endMv - charge.startMv) * 3600 / charge.seconds);
     note.textContent = `${minutes} мин ${seconds} с · ${charge.startMv} → ${charge.endMv} мВ · ${rate} мВ/ч.`;
   } catch {
-    note.textContent = 'Журнал недоступен. Проверь подключение к заколке.';
+    note.textContent = 'Журнал недоступен. Нет связи с заколкой.';
   } finally {
     button.disabled = false;
   }
@@ -425,7 +738,7 @@ byId('downloadBatteryLog').onclick = async event => {
   try {
     const response = await fetch('/api/battery-log.csv', { cache: 'no-store' });
     if (response.status === 404) {
-      note.textContent = 'Записей пока нет. Дважды нажми USER.';
+      note.textContent = 'Записей пока нет. Начало записи — USER × 2.';
       return;
     }
     if (!response.ok) throw new Error();
@@ -439,7 +752,7 @@ byId('downloadBatteryLog').onclick = async event => {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     note.textContent = '';
   } catch {
-    note.textContent = 'Журнал недоступен. Проверь подключение к заколке.';
+    note.textContent = 'Журнал недоступен. Нет связи с заколкой.';
   } finally {
     button.disabled = false;
   }
@@ -467,10 +780,32 @@ for (const button of byId('batteryLogs').querySelectorAll('[data-delete-log]')) 
 const deviceCardsPanel = byId('deviceCards');
 deviceCardsPanel.parentElement.addEventListener('toggle', updateDeviceCards);
 
+let fileNames = {};
+let libraryMedia = new Map();
+function nameKey(card) {
+  const media = card?.media || card?.savedMedia;
+  return media ? 'file-' + media : card?.libraryKey || card?.deviceEntry?.libraryKey || card?.studio?.libraryKey ||
+    card?.preset || card?.studio?.pin || '';
+}
+function savedName(card) {
+  const key = nameKey(card);
+  return Object.prototype.hasOwnProperty.call(fileNames, key) ? fileNames[key] : '';
+}
+async function readInventory() {
+  const result = await request('/api/device-cards');
+  let offset = 0;
+  while (Number.isInteger(result.nextOffset) && result.nextOffset > offset) {
+    offset = result.nextOffset;
+    const page = await request('/api/device-cards?offset=' + offset);
+    result.files.push(...page.files);
+    result.nextOffset = page.nextOffset;
+  }
+  return result;
+}
 async function updateDeviceCards() {
   if (!deviceCardsPanel.parentElement.open) return;
   try {
-    const result = await request('/api/device-cards');
+    const result = await readInventory();
     const slots = { active: 'Сейчас на экране', normal: 'Последняя в обычном режиме',
       moods: 'Последняя в настроениях', 'pin-normal': 'Закреплена в обычном режиме',
       'pin-moods': 'Закреплена в настроениях' };
@@ -508,8 +843,9 @@ async function updateDeviceCards() {
             if (card.deleteMedia) {
               stop();
               for (const name of ['screen', 'mood']) {
+                const unchanged = savedLanes[name] === laneSnapshot(lanes[name]);
                 lanes[name] = lanes[name].filter(item => item.savedMedia !== card.deleteMedia);
-                if (!lanes[name].length) lanes[name].push(makeCard(''));
+                if (unchanged) savedLanes[name] = laneSnapshot(lanes[name]);
                 selected[name] = Math.max(0, Math.min(selected[name], lanes[name].length - 1));
               }
               render();
@@ -532,8 +868,8 @@ async function updateDeviceCards() {
     const preview = id => '/api/media/preview?id=' + encodeURIComponent(id);
     for (const card of result.cards) {
       const pin = pinterestTemplates.find(item => item.source.split('/').at(-2) === card.preset);
-      const name = card.name || card.text || pin?.name || 'Медиа';
-      append(rows, slots[card.slot] + ' — ' + name + bytes(card.bytes),
+      const name = savedName(card) || card.name || card.text || pin?.name || 'Медиа';
+      append(rows, (card.outsideLane ? 'Вне ленты · при запуске пропускается' : slots[card.slot]) + ' — ' + name + bytes(card.bytes),
         card.media ? preview(card.media) : pin?.poster, card);
     }
     const files = document.createElement('details');
@@ -541,9 +877,14 @@ async function updateDeviceCards() {
     title.textContent = 'Медиафайлы (' + result.files.length + (result.moreFiles ? '+' : '') + ')';
     const fileRows = document.createElement('ul');
     for (const file of result.files) {
+      if (file.path) {
+        const preset = pinterestTemplates.find(item => file.path.includes('/pin-' + item.source.split('/').at(-2) + '.'));
+        append(fileRows, (preset ? preset.name + ' · ' : '') + file.path.split('/').pop() + bytes(file.bytes));
+        continue;
+      }
       const named = [...result.cards, ...lanes.screen, ...lanes.mood].find(
         card => (card.media || card.savedMedia) === file.id && (card.name || card.text));
-      append(fileRows, (named?.name || named?.text || 'Файл ' + file.id.slice(0, 8)) + bytes(file.bytes),
+      append(fileRows, (savedName({media:file.id}) || libraryMedia.get(file.id)?.name || named?.name || named?.text || 'Файл ' + file.id.slice(0, 8)) + bytes(file.bytes),
         preview(file.id), { deleteMedia: file.id });
     }
     files.append(title, fileRows);
@@ -572,7 +913,7 @@ brightnessInput.onchange = async () => {
     displayBrightness(result.brightness);
   } catch {
     displayBrightness(confirmedBrightness);
-    byId('loadNote').textContent = 'Не удалось подтвердить яркость. Обнови показания.';
+    byId('loadNote').textContent = 'Не удалось подтвердить яркость.';
   }
 };
 
@@ -584,11 +925,11 @@ function makeCard(text, color = 0) {
   return { kind: 'text', text, color, second: 4, background: 'solid', duration: 4 };
 }
 const lanes = {
-  screen: [makeCard('❤️', 3)],
-  mood: [
+  screen: location.protocol === 'file:' ? [makeCard('❤️', 3)] : [],
+  mood: location.protocol === 'file:' ? [
     makeCard('Hungry 🍜', 2), makeCard('Sad ☁️', 4),
     makeCard('Happy', 5), makeCard('Introvert', 0), makeCard('Extrovert', 3)
-  ]
+  ] : []
 };
 const selected = { screen: 0, mood: 0 };
 let lane = 'screen';
@@ -717,7 +1058,7 @@ function sceneCanvas(loop) {
 }
 
 let stopSavedPreview;
-function playSavedPreview(id) {
+function playSavedPreview(id, stage, localFile) {
   const image = document.createElement('img');
   image.alt = 'Предпросмотр сохранённой анимации';
   stage.replaceChildren(image);
@@ -730,9 +1071,12 @@ function playSavedPreview(id) {
     if (url) URL.revokeObjectURL(url);
   };
   (async () => {
-    const response = await fetch('/api/media/file?id=' + encodeURIComponent(id), { signal: controller.signal });
-    if (!response.ok) throw new Error();
-    let file = await response.blob();
+    let file = localFile;
+    if (!file) {
+      const response = await fetch('/api/media/file?id=' + encodeURIComponent(id), { signal: controller.signal });
+      if (!response.ok) throw new Error();
+      file = await response.blob();
+    }
     const prefix = new DataView(await file.slice(0, 4).arrayBuffer());
     if (prefix.getUint32(0) === 0x44484231) {
       const parts = ['DHC1'];
@@ -751,7 +1095,7 @@ function playSavedPreview(id) {
     }
     const bytes = new DataView(await file.arrayBuffer());
     if (bytes.getUint32(0) !== 0x44484331) throw new Error();
-    let offset = 4;
+    let offset = 4, deadline = performance.now();
     function nextFrame() {
       if (controller.signal.aborted) return;
       if (url) URL.revokeObjectURL(url);
@@ -760,7 +1104,12 @@ function playSavedPreview(id) {
       if (!length || start + length > bytes.byteLength) return;
       url = URL.createObjectURL(file.slice(start, start + length, 'image/jpeg'));
       offset = start + length === bytes.byteLength ? 4 : start + length;
-      image.onload = () => { timer = setTimeout(nextFrame, delay); };
+      image.onload = () => {
+        if (length + 8 === bytes.byteLength) return;
+        const now = performance.now();
+        deadline = Math.max(deadline,now-delay) + delay;
+        timer = setTimeout(nextFrame,Math.max(0,deadline-now));
+      };
       image.src = url;
     }
     if (!controller.signal.aborted) nextFrame();
@@ -769,7 +1118,7 @@ function playSavedPreview(id) {
   });
 }
 
-function playPresetPreview(card) {
+function playPresetPreview(card, stage, localFile) {
   const canvas = document.createElement('canvas');
   canvas.className = 'presetMovie';
   canvas.setAttribute('aria-label', card.name || 'Анимация');
@@ -796,10 +1145,19 @@ function playPresetPreview(card) {
   };
   stopSavedPreview = () => { controller.abort(); clearTimeout(timer); decoder = null; };
   (async () => {
-    const path = card.pinMedia.replace(/\.(mp4|gif)$/i, '.m1v');
-    const response = await fetch(path, {signal:controller.signal});
-    if (!response.ok) throw new Error();
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    const packed = localFile || (card.mediaType === 'mpeg1' && card.savedMedia);
+    let response = localFile;
+    if (!response) {
+      const path = packed ? '/api/media/file?id=' + encodeURIComponent(card.savedMedia) : card.pinMedia.replace(/\.(mp4|gif)$/i, '.m1v');
+      response = await fetch(path, {signal:controller.signal});
+      if (!response.ok) throw new Error();
+    }
+    let bytes = new Uint8Array(await response.arrayBuffer());
+    if (packed) {
+      const header = new DataView(bytes.buffer);
+      if (header.getUint32(0) !== 0x44484d31) throw new Error();
+      bytes = bytes.subarray(8 + header.getUint32(4, true));
+    }
     if (controller.signal.aborted) return;
     decoder = new JSMpeg.Decoder.MPEG1Video({videoBufferSize:bytes.length, decodeFirstFrame:false});
     decoder.connect(new JSMpeg.Renderer.Canvas2D({canvas}));
@@ -809,9 +1167,9 @@ function playPresetPreview(card) {
   })().catch(() => { if (!controller.signal.aborted) stage.textContent = 'Не удалось открыть клип.'; });
 }
 
-function paint() {
+function paint(card = current(), stage = byId('stage')) {
+  if ((viewer.open || byId('resultDialog').open || document.body.dataset.page !== 'studio') && stage.id === 'stage') return;
   if (stopSavedPreview) { stopSavedPreview(); stopSavedPreview = null; }
-  const card = current();
   const firstColor = colorValue(card.color);
   const secondColor = colorValue(card.second);
   stage.style.background = card.background === 'gradient'
@@ -828,17 +1186,20 @@ function paint() {
     text.dataset.motion = card.motion || 'right';
     text.style.setProperty('--text-size', (card.size || 52) + 'px');
     text.style.setProperty('--period', (card.speed || 16) + 's');
+    if (['left','right'].includes(text.dataset.motion)) text.style.animationDelay = -(card.speed || 16)/2 + 's';
     stage.replaceChildren(text);
     return;
   }
   stage.style.background = '#29203c';
   stage.style.color = '#fff0e8';
+  if (card.file && card.mediaType === 'mpeg1') return playPresetPreview(card,stage,card.file);
   if (card.kind === 'animation' && card.pinMedia && !card.url && /\.(mp4|gif)$/i.test(card.pinMedia) && location.protocol !== 'file:') {
-    playPresetPreview(card);
+    playPresetPreview(card, stage);
     return;
   }
   if (card.kind === 'animation' && card.savedMedia && !card.url && !card.pinMedia && !card.mediaData && !card.loop) {
-    playSavedPreview(card.savedMedia);
+    if (card.mediaType === 'mpeg1') playPresetPreview(card, stage);
+    else playSavedPreview(card.savedMedia, stage);
     return;
   }
   if (card.url || card.pinMedia || card.mediaData || card.savedMedia || card.legacy?.jpeg) {
@@ -857,27 +1218,409 @@ function paint() {
     stage.replaceChildren(element);
   } else if (card.loop) {
     stage.replaceChildren(loopPreview(card.loop));
-  } else stage.textContent = 'Выбери файл';
+  } else stage.textContent = 'Файл не выбран';
 }
-function drawList() {
-  byId('cards').replaceChildren(...cards().map((card, index) => {
-    const row = document.createElement('li');
-    const button = document.createElement('button');
-    button.textContent = card.kind === 'text' ? card.text || 'Пустой текст'
-      : card.name || (card.kind === 'image' ? 'Картинка' : 'Анимация');
-    button.setAttribute('aria-current', index === selected[lane]);
-    button.addEventListener('click', () => {
-      stop();
-      selected[lane] = index;
-      render();
+let liveState, connectionUntil = 0;
+function clockStatus() {
+  const left = Math.max(0,Math.ceil((connectionUntil-Date.now())/1000));
+  const button = byId('connection');
+  if (!left && liveState) {
+    liveState = null;
+    byId('liveCard').hidden = true;
+    markLive();
+  }
+  button.toggleAttribute('data-on',!!liveState);
+  button.textContent = liveState ? 'На связи · ' + Math.floor(left/60)+':'+String(left%60).padStart(2,'0') : 'Нет связи';
+}
+function updateConnection(state) {
+  if (state && !state.side && !state.clipId) return;
+  if (state?.clipId && draftKey && draftKey !== 'studio-v1-' + state.clipId + '-' + state.side) {
+    if (draftTimer) writeDraft();
+    location.reload();
+    return;
+  }
+  liveState = state;
+  connectionUntil = Date.now() + (state?.remainingMs ?? 300000);
+  clockStatus();
+  markLive();
+}
+function isLive(card) {
+  const state = liveState;
+  if (!state) return false;
+  if (card.kind === 'text' && card.savedSignature && card.savedSignature !== textSignature(card)) return false;
+  if (state.displayMedia) return card.savedMedia === state.displayMedia;
+  if (state.displayPreset) return studioSettings(card).pin === state.displayPreset;
+  if (state.displayKey) return nameKey(card) === state.displayKey;
+  return card.kind === 'text' && !!state.statusText && state.statusText === card.text;
+}
+function markLive() {
+  for (const row of byId('cards').children) {
+    const live = isLive(row.item);
+    row.firstChild.toggleAttribute('data-live',live);
+    row.firstChild.setAttribute('aria-label',(row.index+1)+' · '+cardTitle(row.item)+(live ? ' · На экране' : ''));
+  }
+  for (const tile of byId('libraryGrid').children) tile.toggleAttribute('data-live',isLive(tile.card));
+}
+byId('connection').onclick = () => { if (!refresh.disabled) updateStorage(); };
+document.addEventListener('visibilitychange',()=>{ if (!document.hidden && !refresh.disabled && !starting) updateStorage(); });
+if (location.protocol !== 'file:') setInterval(clockStatus,1000);
+let libraryFilter = 'all';
+function filterLibrary() {
+  let count = 0;
+  for (const tile of byId('libraryGrid').children) {
+    const match = libraryFilter === 'all' || tile.card.kind === libraryFilter ||
+      (libraryFilter === 'unused' && !tile.hasAttribute('data-listed'));
+    const id = tile.card.templateId || tile.card.source || tile.card.loop || tile.card.text;
+    tile.hidden = !match || (!tile.card.deviceEntry && hiddenTemplates.has(id));
+    if (!tile.hidden) count++;
+  }
+  byId('resultCount').textContent = count ? 'Карточек · ' + count : 'Нет карточек';
+}
+for (const btn of document.querySelectorAll('[data-filter]')) btn.onclick = () => {
+  libraryFilter = btn.dataset.filter;
+  for (const b of document.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed',String(b===btn));
+  filterLibrary();
+};
+const savedLanes = {};
+let draftDB, draftKey, draftTimer, draftChanged = [], draftFingerprint;
+function draftStatus(message) { byId('draftNote').textContent = message; }
+function draftError() { draftStatus('Черновик недоступен'); draftDB = null; }
+function queueDraft(changed) {
+  if (!draftDB || !draftKey) return;
+  const fingerprint = JSON.stringify(changed.map(k => [k,savedLanes[k],laneSnapshot(lanes[k])]));
+  if (draftFingerprint === fingerprint) return;
+  draftFingerprint = fingerprint;
+  draftChanged = changed;
+  clearTimeout(draftTimer);
+  if (changed.length) {
+    draftStatus('Сохранение…');
+    draftTimer = setTimeout(writeDraft,300);
+  } else writeDraft();
+}
+function writeDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = null;
+  if (!draftDB || !draftKey) return;
+  const fingerprint = draftFingerprint;
+  try {
+    const tx = draftDB.transaction('drafts','readwrite');
+    tx.onabort = draftError;
+    tx.oncomplete = () => {
+      if (draftFingerprint === fingerprint) draftStatus(draftChanged.length ? 'Черновик на телефоне' : '');
+    };
+    const table = tx.objectStore('drafts');
+    if (!draftChanged.length) { table.delete(draftKey); return; }
+    const lists = {};
+    for (const k of draftChanged) {
+      lists[k] = {base:savedLanes[k],selected:selected[k],items:lanes[k].map(({url,...card})=>card)};
+    }
+    table.put(lists,draftKey);
+  } catch { draftError(); }
+}
+document.addEventListener('visibilitychange',()=>{ if (document.hidden && draftTimer) writeDraft(); });
+window.addEventListener('pagehide',()=>{ if (draftTimer) writeDraft(); });
+async function recoverDraft() {
+  try {
+    const state = liveState?.clipId ? liveState : await request('/api/state');
+    if (!state.clipId) { draftError(); return; }
+    const key = 'studio-v1-' + state.clipId + '-' + state.side;
+    const db = await new Promise((resolve,reject)=>{
+      const open = indexedDB.open('hairclip-studio',1);
+      open.onupgradeneeded = () => open.result.createObjectStore('drafts');
+      open.onsuccess = () => resolve(open.result);
+      open.onblocked = open.onerror = reject;
     });
+    const saved = await new Promise((resolve,reject)=>{
+      const get = db.transaction('drafts').objectStore('drafts').get(key);
+      get.onsuccess = () => resolve(get.result);
+      get.onerror = reject;
+    });
+    const recovered = [];
+    for (const k of ['screen','mood']) {
+      const record = saved?.[k];
+      if (!record || !Array.isArray(record.items) || record.items.length > 12) continue;
+      const items = record.items;
+      if (items.some(item => item.savedMedia && !libraryMedia.has(item.savedMedia))) {
+        byId('studioNote').textContent = 'Файл черновика удалён с заколки. Открыт сохранённый список.';
+        continue;
+      }
+      if (record.base !== savedLanes[k] && !confirm('Лента «' + (k==='screen'?'Экран':'Настроения') + '» изменилась на заколке. Открыть черновик телефона? Отмена оставит список заколки и удалит этот черновик.')) continue;
+      for (const item of items) if (item.file) item.url = URL.createObjectURL(item.file);
+      lanes[k] = items;
+      selected[k] = Math.max(0,Math.min(record.selected || 0,items.length-1));
+      recovered.push(k);
+    }
+    if (recovered.length) {
+      lane = recovered.includes('screen')?'screen':'mood';
+      byId('screenTab').setAttribute('aria-pressed',lane==='screen');
+      byId('moodTab').setAttribute('aria-pressed',lane==='mood');
+      draftStatus('Черновик восстановлен');
+    }
+    draftDB = db;
+    draftKey = key;
+    if (!saved) draftFingerprint = '[]';
+    db.onversionchange = () => { db.close(); draftError(); };
+  } catch { draftError(); }
+}
+function laneSnapshot(list) {
+  return JSON.stringify(list.map(card => [textSignature(card),card.duration,card.savedMedia,card.url,card.name,card.loop,card.file && card.videoMode]));
+}
+function pendingChanges() {
+  const pending = byId('pending');
+  const changed = ['screen','mood'].filter(key => savedLanes[key] !== undefined && savedLanes[key] !== laneSnapshot(lanes[key]));
+  pending.hidden = !changed.length;
+  byId('resetLane').hidden = !changed.includes(lane);
+  byId('navStudio').toggleAttribute('data-dirty',!!changed.length);
+  queueDraft(changed);
+  pending.textContent = 'Лента не сохранена · ' + changed.map(key => key === 'screen' ? 'Экран' : 'Настроения').join(' и ');
+}
+document.querySelector('.editorPanel').addEventListener('change', () => drawList());
+const viewer = byId('viewer');
+const previewPanel = document.querySelector('.previewPanel');
+const motionBehavior = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+function reveal(node) {
+  node.scrollIntoView({block:'start',behavior:motionBehavior()});
+}
+const cardTitle = card => savedName(card) || card.name || card.text || ({text:'Текст',image:'Картинка',animation:'Анимация'})[card.kind];
+function positionOf(template) {
+  return lanes.screen.findIndex(item => {
+    if (item.savedMedia && template.savedMedia && item.kind !== 'text' && template.kind !== 'text')
+      return item.savedMedia === template.savedMedia;
+    if (item.kind !== template.kind) return false;
+    if (item.kind === 'text') return textSignature(item) === textSignature(template) ||
+      (item.savedMedia && item.savedMedia === template.savedMedia && item.savedSignature === textSignature(item));
+    if (item.savedMedia && template.savedMedia) return item.savedMedia === template.savedMedia;
+    return (item.pinMedia && item.pinMedia === template.pinMedia) ||
+      (item.loop && item.loop === template.loop) ||
+      (nameKey(item) && nameKey(item) === nameKey(template)) ||
+      (item.mediaData && item.mediaData === template.mediaData);
+  });
+}
+function updateTile(tile) {
+  const index = positionOf(tile.card);
+  const name = cardTitle(tile.card);
+  const button = tile.querySelector('.include');
+  tile.toggleAttribute('data-listed',index >= 0);
+  tile.querySelector('.libraryThumb').setAttribute('aria-label','Просмотреть ' + name);
+  if (!button) return;
+  button.textContent = index < 0 ? '+ В ленту' : '✓ В ленте · ' + (index + 1);
+  button.setAttribute('aria-label',(index < 0 ? 'Добавить в ленту ' : 'Перейти к карточке ' + (index+1) + ' ') + name);
+}
+function choose(index) {
+  stop();
+  selected[lane] = index;
+  render();
+}
+function step(delta) {
+  if (cards().length > 1) choose((selected[lane] + delta + cards().length) % cards().length);
+}
+function swipe(node, go) {
+  let start;
+  node.addEventListener('touchstart', e => { start = e.touches.length === 1 ? e.touches[0] : null; },{passive:true});
+  node.addEventListener('touchcancel', () => { start = null; });
+  node.addEventListener('touchend', e => {
+    if (!start) return;
+    const dx = e.changedTouches[0].clientX - start.clientX;
+    const dy = e.changedTouches[0].clientY - start.clientY;
+    start = null;
+    if (Math.abs(dx) > 38 && Math.abs(dx) > Math.abs(dy)*1.5) go(dx < 0 ? 1 : -1);
+  },{passive:true});
+}
+swipe(stage,step);
+byId('goLibrary').onclick = () => { location.hash = 'library'; };
+byId('backToLane').onclick = () => { location.hash = 'studio'; };
+let viewed;
+function browse(tile) {
+  stop();
+  viewed = tile;
+  const tiles = [...byId('libraryGrid').children].filter(t => !t.hidden);
+  const index = tiles.indexOf(tile);
+  const existing = positionOf(tile.card);
+  byId('viewerName').textContent = cardTitle(tile.card);
+  byId('viewerIndex').textContent = 'Файл ' + (index+1) + ' из ' + tiles.length;
+  byId('viewerInfo').textContent = tile.querySelector('small').textContent;
+  byId('viewerAdd').hidden = !tile.querySelector('.include');
+  byId('viewerAdd').textContent = existing < 0 ? '+ Добавить в ленту' : '✓ В ленте · Перейти к № ' + (existing+1);
+  byId('viewerNext').disabled = byId('viewerPrev').disabled = tiles.length < 2;
+  if (!viewer.open) viewer.showModal();
+  paint(tile.card,byId('viewerStage'));
+}
+function browseStep(delta) {
+  const tiles = [...byId('libraryGrid').children].filter(t => !t.hidden);
+  if (tiles.length) browse(tiles[(tiles.indexOf(viewed)+delta+tiles.length)%tiles.length]);
+}
+swipe(byId('viewerStage'),browseStep);
+byId('viewerNext').onclick = () => browseStep(1);
+byId('viewerPrev').onclick = () => browseStep(-1);
+viewer.onkeydown = event => {
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    browseStep(event.key === 'ArrowLeft' ? -1 : 1);
+  }
+};
+byId('viewerClose').onclick = () => viewer.close();
+byId('viewerAdd').onclick = () => viewer.close('select');
+viewer.onclose = () => {
+  const select = viewer.returnValue === 'select';
+  viewer.returnValue = '';
+  byId('viewerStage').replaceChildren();
+  if (stopSavedPreview) { stopSavedPreview(); stopSavedPreview = null; }
+  if (select && viewed.isConnected && includeCard(viewed.card)) return;
+  if (current()) paint();
+};
+const fullMessage = 'В ленте 12 карточек. Достигнут максимум.';
+function includeCard(template) {
+  if (lane !== 'screen') byId('screenTab').click();
+  history.replaceState(null,'','#studio');
+  routeEditor();
+  const index = positionOf(template);
+  const note = byId('studioNote');
+  if (index < 0 && lanes.screen.length >= 12) {
+    note.textContent = fullMessage;
+    window.scrollTo({top:0,behavior:motionBehavior()});
+    return false;
+  }
+  choose(index < 0 ? lanes.screen.push({...template})-1 : index);
+  note.textContent = (index < 0 ? 'Добавлено' : 'Уже в ленте') + ' · № ' + (selected.screen+1) + ' · ' + cardTitle(template) +
+    '.';
+  window.scrollTo({top:0,behavior:motionBehavior()});
+  stage.classList.remove('arrived');
+  void stage.offsetWidth;
+  stage.classList.add('arrived');
+  const message = note.textContent;
+  setTimeout(() => { if (note.textContent === message) note.textContent = ''; },3500);
+  return true;
+}
+const strip = byId('cards');
+let drag, dragged = false;
+function locateDrop(x) {
+  const rows = [...strip.children];
+  let nearest = drag.index, distance = Infinity;
+  for (const row of rows) {
+    const box = row.getBoundingClientRect();
+    const delta = Math.abs(box.left + box.width/2 - x);
+    if (delta < distance) { distance = delta; nearest = row.index; }
+  }
+  drag.target = nearest;
+  for (const row of rows) row.classList.toggle('target',row.index === nearest);
+}
+function autoPan() {
+  if (!drag) return;
+  const box = strip.getBoundingClientRect();
+  const velocity = drag.x < box.left + 30 ? -6 : drag.x > box.right - 30 ? 6 : 0;
+  if (velocity) { strip.scrollLeft += velocity; locateDrop(drag.x); }
+  drag.frame = requestAnimationFrame(autoPan);
+}
+strip.addEventListener('pointerdown',event => {
+  const handle = event.target.closest('.grip');
+  if (!handle || !event.isPrimary || event.button !== 0 || drag) return;
+  event.preventDefault();
+  stop();
+  const row = handle.closest('li');
+  drag = {id:event.pointerId,index:row.index,target:row.index,x:event.clientX};
+  strip.setPointerCapture(event.pointerId);
+  strip.classList.add('dragging');
+  row.classList.add('moving');
+});
+strip.addEventListener('pointermove',event => {
+  if (!drag || event.pointerId !== drag.id) return;
+  drag.x = event.clientX;
+  locateDrop(drag.x);
+  if (!drag.frame) autoPan();
+});
+function drop(event) {
+  if (!drag || event.pointerId !== drag.id) return;
+  const {index,target,frame} = drag;
+  drag = null;
+  cancelAnimationFrame(frame);
+  strip.classList.remove('dragging');
+  for (const row of strip.children) row.classList.remove('moving','target');
+  if (event.type !== 'pointerup') return;
+  dragged = true;
+  setTimeout(()=>{ dragged=false; },0);
+  if (target !== index) cards().splice(target,0,cards().splice(index,1)[0]);
+  choose(target);
+}
+for (const name of ['pointerup','pointercancel','lostpointercapture']) strip.addEventListener(name,drop);
+function drawList() {
+  pendingChanges();
+  syncSaveButtons();
+  const tray = byId('cards');
+  const active = current();
+  byId('chosen').textContent = active ? cardTitle(active) : 'Нет карточек';
+  byId('chosen').title = byId('chosen').textContent;
+  const focused = tray.contains(document.activeElement);
+  const existing = new Map([...tray.children].map(row => [row.item,row]));
+  const rows = cards().map((card,index) => {
+    const old = existing.get(card);
+    const key = JSON.stringify([cardTitle(card),card.kind,card.color,card.ink,card.url,card.savedMedia,card.text]);
+    if (old && old.key === key && old.index === index) {
+      old.firstChild.setAttribute('aria-current',index === selected[lane]);
+      return old;
+    }
+    const row = document.createElement('li');
+    Object.assign(row,{item:card,key,index});
+    const button = document.createElement('button');
+    const mini = document.createElement('span');
+    mini.className = 'mini';
+    mini.setAttribute('aria-hidden','true');
+    const src = card.poster || (!card.video && (card.url || card.pinMedia || card.mediaData)) ||
+      (card.savedMedia && '/api/media/preview?id=' + encodeURIComponent(card.savedMedia));
+    if (card.kind === 'text') {
+      mini.textContent = card.text.slice(0,8) || 'Тт';
+      mini.style.background = colorValue(card.color);
+      mini.style.color = card.ink || textColor(colorValue(card.color),colorValue(card.color)).ink;
+    } else if (card.loop) mini.append(loopCanvas(card.loop,2));
+    else if (src) {
+      const image = new Image();
+      image.alt = '';
+      image.src = src;
+      mini.append(image);
+    } else mini.textContent = card.video ? '▶' : '+';
+    const caption = document.createElement('span');
+    caption.textContent = (index+1) + ' · ' + cardTitle(card);
+    const grip = document.createElement('span');
+    grip.className = 'grip';
+    grip.textContent = '⠿';
+    grip.setAttribute('aria-hidden','true');
+    button.append(mini,caption,grip);
+    button.setAttribute('aria-current',index === selected[lane]);
+    button.onclick = () => { if (!dragged) choose(index); };
     row.append(button);
     return row;
-  }));
+  });
+  if (rows.length !== tray.children.length || rows.some((row,i) => row !== tray.children[i])) tray.replaceChildren(...rows);
+  tray.hidden = !active;
+  byId('dragHint').hidden = rows.length < 2;
+  const pick = tray.querySelector('[aria-current=true]');
+  if (pick) {
+    if (focused) pick.focus({preventScroll:true});
+    const box = pick.getBoundingClientRect(), bounds = tray.getBoundingClientRect();
+    tray.scrollBy({left:box.left-bounds.left+(box.width-bounds.width)/2,behavior:motionBehavior()});
+  }
+  for (const tile of byId('libraryGrid').children) updateTile(tile);
+  filterLibrary();
+  markLive();
 }
 function render() {
   const card = current();
-  kind.value = card.kind;
+  document.querySelector('.editorPanel').hidden = !card;
+  byId('showCard').disabled = !card || byId('saveCatalog').disabled;
+  byId('playCards').hidden = lane === 'mood';
+  byId('activeHeading').textContent = card ? 'Карточка ' + (selected[lane]+1) + ' из ' + cards().length : 'Пустая лента';
+  byId('prevCard').disabled = byId('nextCard').disabled = byId('playCards').disabled = cards().length < 2;
+  byId('goLibrary').hidden = lane !== 'screen';
+  byId('addCard').textContent = lane === 'screen' ? '+ Карточка' : '+ Настроение';
+  byId('importFile').accept = mediaFile.accept = 'image/*,video/*,.heic,.heif,.gif,.mp4,.mov,.webm,.dhc';
+  if (!card) {
+    stop();
+    if (stopSavedPreview) { stopSavedPreview(); stopSavedPreview = null; }
+    stage.style.cssText = 'background:#29203c;color:#fff0e8;text-shadow:none';
+    stage.textContent = lane === 'screen' ? 'Библиотека или новый файл' : 'Нет настроений';
+    drawList();
+    return;
+  }
+  kind.value = card.kind === 'text' ? 'text' : 'image';
   kind.disabled = lane === 'mood';
   cardText.value = card.text;
   autoTextColor.checked = !card.ink;
@@ -893,15 +1636,18 @@ function render() {
   showColors();
   duration.value = card.duration;
   mediaFile.value = '';
-  mediaFile.accept = card.kind === 'image' ? 'image/*,.heic,.heif' : 'image/gif,video/*,.gif,.mp4,.mov,.webm';
-  byId('fileNote').textContent = card.name || '';
+  byId('draftNameGroup').hidden = !card.file || !!card.savedMedia;
+  byId('draftName').value = card.name || '';
+  byId('fileNote').textContent = (card.file ? (card.video || card.mediaType === 'mpeg1' ? 'Видео · ' : card.kind === 'animation' ? 'GIF · ' : 'Картинка · ') : '') + (savedName(card) || card.name || '') + (card.encodedBytes ? ' · ' + Math.round(card.encodedBytes / 1024) + ' КиБ' : '');
+  byId('previewCompression').hidden = !card.file;
+  byId('videoModeGroup').hidden = !card.file || !card.video;
+  byId('videoMode').value = card.videoMode || 'balanced';
+  byId('compareCompression').hidden = !developerToggle.checked || !card.file || !card.video || !!card.compressionTest || lane !== 'screen';
   byId('textSettings').hidden = card.kind !== 'text';
   byId('mediaSettings').hidden = card.kind === 'text';
   byId('colorBGroup').hidden = card.background !== 'gradient';
   byId('durationGroup').hidden = byId('playCards').hidden = lane === 'mood';
-  byId('library').hidden = lane !== 'screen';
-  byId('activeHeading').textContent = lane === 'screen' ? 'Активная лента' : 'Список настроений';
-  byId('removeCard').disabled = cards().length < 2;
+  byId('removeCard').disabled = false;
   byId('moveUp').disabled = selected[lane] === 0;
   byId('moveDown').disabled = selected[lane] === cards().length - 1;
   drawList();
@@ -910,7 +1656,7 @@ function render() {
 function stop() {
   clearTimeout(timer);
   timer = undefined;
-  byId('playCards').textContent = 'Играть ленту';
+  byId('playCards').textContent = 'Старт';
 }
 function next() {
   selected[lane] = (selected[lane] + 1) % cards().length;
@@ -928,7 +1674,8 @@ for (const [id, name] of [['screenTab','screen'], ['moodTab','mood']]) {
     render();
   });
 }
-byId('nextCard').onclick = () => { stop(); next(); };
+byId('prevCard').onclick = () => step(-1);
+byId('nextCard').onclick = () => step(1);
 byId('playCards').onclick = () => {
   if (timer !== undefined) { stop(); return; }
   byId('playCards').textContent = 'Пауза';
@@ -936,9 +1683,11 @@ byId('playCards').onclick = () => {
 };
 byId('addCard').onclick = () => {
   stop();
-  selected[lane] = cards().push(makeCard('')) - 1;
+  if (cards().length >= 12) { byId('studioNote').textContent = fullMessage; return; }
+  selected[lane] = cards().push({...makeCard(''),kind:lane === 'screen' ? 'image' : 'text'}) - 1;
   render();
-  cardText.focus();
+  if (lane === 'mood') cardText.focus();
+  else reveal(document.querySelector('.editorPanel'));
 };
 function move(offset) {
   stop();
@@ -951,8 +1700,15 @@ function move(offset) {
 byId('moveUp').onclick = () => move(-1);
 byId('moveDown').onclick = () => move(1);
 function release(card) {
+  saveResults.delete(card);
+  delete card.deviceEntry;
+  delete card.libraryKey;
   delete card.savedMedia;
   delete card.savedSignature;
+  delete card.sourceBytes;
+  delete card.encodedBytes;
+  delete card.compressionTest;
+  delete card.videoMode;
   delete card.legacy;
   if (card.url) URL.revokeObjectURL(card.url);
   delete card.url;
@@ -1022,26 +1778,143 @@ duration.onchange = () => {
   current().duration = Math.min(60, Math.max(1, Math.round(Number(duration.value)) || 1));
   duration.value = current().duration;
 };
-mediaFile.onchange = () => {
-  const file = mediaFile.files[0];
-  if (!file) return;
+byId('draftName').oninput = event => {
   const card = current();
+  if (card?.file && !card.savedMedia) {
+    card.name = event.target.value.trim() || card.file.name;
+    drawList();
+  }
+};
+mediaFile.onchange = () => selectFile(mediaFile,false);
+byId('importFile').onchange = event => selectFile(event.target,true);
+async function selectFile(input,direct) {
+  const file = input.files[0];
+  if (!file) return;
+  const note = byId(direct ? 'importResult' : 'fileNote');
+  const card = direct ? makeCard('') : current();
+  if (direct) {
+    if (importCard) release(importCard);
+    importCard = null;
+    byId('importName').textContent = note.textContent = '';
+    byId('importModeGroup').hidden = byId('importSave').hidden = true;
+  }
   const video = file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
   const gif = file.type === 'image/gif' || /\.gif$/i.test(file.name);
   const image = file.type.startsWith('image/') || /\.(png|jpe?g|webp|avif|heic|heif|bmp)$/i.test(file.name);
-  const allowed = card.kind === 'image' ? image && !gif : video || gif;
+  const packed = /\.dhc$/i.test(file.name);
+  if (packed) {
+    try { await checkMovie(file); }
+    catch (error) { note.textContent=error.message; input.value=''; return; }
+    if ((!direct && current()!==card) || input.files[0]!==file) return;
+  }
+  const allowed = image || video || gif || packed;
   if (!allowed) {
-    byId('fileNote').textContent = gif ? 'Для GIF выбери тип «Анимация».' : 'Формат не подходит для этой карточки.';
-    mediaFile.value = '';
+    note.textContent = 'Поддерживаются картинки, GIF, видео и карточки DHM1 (.dhc).';
+    input.value = '';
     return;
   }
   stop();
   release(card);
+  card.kind = video || gif || packed ? 'animation' : 'image';
+  if (packed) card.mediaType = 'mpeg1';
   card.url = URL.createObjectURL(file);
   card.file = file;
   card.name = file.name;
-  card.video = video;
+  card.video = video && !packed;
+  if (direct) {
+    input.value = '';
+    importCard = card;
+    byId('importName').textContent = file.name;
+    byId('importModeGroup').hidden = !card.video;
+    byId('importMode').value = card.videoMode = 'balanced';
+    syncSaveButtons();
+  } else render();
+}
+byId('videoMode').onchange = event => {
+  current().videoMode = event.target.value;
+  encodedFiles.delete(current().file);
+  pendingChanges();
+};
+const resultDialog = byId('resultDialog');
+let previewRun = 0;
+byId('closeResult').onclick = () => resultDialog.close();
+resultDialog.onclose = () => {
+  previewRun++;
+  if (stopSavedPreview) { stopSavedPreview(); stopSavedPreview = null; }
+  byId('resultStage').replaceChildren();
+  if (current()) paint();
+};
+async function paintEncoded(file, target, run) {
+  const format = await file.slice(0,4).text();
+  if (run !== previewRun) return;
+  if (format === 'DHM1') return playPresetPreview({},target,file);
+  if (format === 'DHC1' || format === 'DHB1') return playSavedPreview('',target,file);
+  if (format !== 'DHR1' && format !== 'DHZ1') throw new Error('Формат предпросмотра недоступен.');
+  let pixels;
+  if (format === 'DHZ1') {
+    const length = new DataView(await file.slice(4,8).arrayBuffer()).getUint32(0,true);
+    pixels = await new Response(file.slice(8,8+length).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+  } else pixels = await file.slice(4,4+320*170*2).arrayBuffer();
+  if (run !== previewRun) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 320; canvas.height = 170;
+  const ctx = canvas.getContext('2d'), rgba = ctx.createImageData(320,170);
+  const words = new DataView(pixels);
+  for (let i=0;i<320*170;i++) {
+    const rgb = words.getUint16(i*2,true);
+    rgba.data[i*4] = (rgb>>11)*255/31;
+    rgba.data[i*4+1] = ((rgb>>5)&63)*255/63;
+    rgba.data[i*4+2] = (rgb&31)*255/31;
+    rgba.data[i*4+3] = 255;
+  }
+  ctx.putImageData(rgba,0,0);
+  target.replaceChildren(canvas);
+}
+byId('previewCompression').onclick = async () => {
+  const card = {...current()};
+  if (!card.file) return;
+  stop();
+  const run = ++previewRun;
+  const target = byId('resultStage'), info = byId('resultInfo');
+  target.textContent = 'Подготовка…';
+  info.textContent = 'Сжатие на телефоне';
+  stage.querySelector('video')?.pause();
+  resultDialog.showModal();
+  try {
+    const file = await encodeForClip(card,percent => {
+      if (run !== previewRun) throw new DOMException('Просмотр закрыт','AbortError');
+      target.textContent = 'Подготовка · '+percent+'%';
+    });
+    if (run !== previewRun) return;
+    const stats = videoStats.get(file);
+    const size = bytes => bytes < 1000000 ? Math.ceil(bytes/1000)+' КБ' : (bytes/1000000).toFixed(2)+' МБ';
+    info.textContent = size(card.file.size)+' → '+size(file.size) + (stats ?
+      '\n'+Number(stats.fps.toFixed(1))+' кадр/с · '+Number((stats.ms/1000).toFixed(2))+' с' : '');
+    if (stats) info.textContent += stats.mpeg ? '\nMPEG-1 · '+stats.frames+' кадров' :
+      '\nJPEG · '+stats.frames+' кадров'+(stats.fallback ? ' · запасной режим' : '');
+    await paintEncoded(file,target,run);
+  } catch (error) {
+    if (run !== previewRun) return;
+    target.textContent = 'Предпросмотр недоступен';
+    info.textContent = error.message;
+  }
+};
+byId('compareCompression').onclick = () => {
+  const card = current();
+  if (!card?.file || !card.video || card.compressionTest) return;
+  if (cards().length + 2 > 12) {
+    byId('fileNote').textContent = 'Для сравнения нужны два свободных места в ленте.';
+    return;
+  }
+  stop();
+  const variants = ['A', 'B', 'C'].map((level, index) => ({
+    ...card, compressionTest: level, name: level + ' · ' + card.file.name,
+    url: index ? URL.createObjectURL(card.file) : card.url,
+    savedMedia: undefined, savedSignature: undefined, encodedBytes: undefined
+  }));
+  cards().splice(selected[lane], 1, ...variants);
   render();
+  byId('studioNote').textContent = 'A — высокое качество, B — баланс, C — компактное. У всех трёх вариантов 30 кадров/с.';
 };
 const pinterestTemplates = [
   {
@@ -1144,9 +2017,11 @@ undoDelete.onclick = () => {
 function addTemplateTile(template) {
   const tile = document.createElement('article');
   tile.className = 'libraryCard';
-  const thumb = document.createElement('div');
+  tile.card = template;
+  const thumb = document.createElement('button');
   thumb.className = 'libraryThumb';
-  thumb.setAttribute('aria-hidden', 'true');
+  thumb.type = 'button';
+  thumb.onclick = () => browse(tile);
   if (template.loop) thumb.append(loopCanvas(template.loop, 2));
   else if (template.poster || template.savedMedia || ((template.pinMedia || template.mediaData) && !template.video)) {
     const image = document.createElement('img');
@@ -1162,36 +2037,55 @@ function addTemplateTile(template) {
     thumb.textContent = template.video ? '▶' : template.text;
   }
   const title = document.createElement('strong');
-  title.textContent = template.name || template.text;
+  title.textContent = savedName(template) || template.name || template.text;
   const type = document.createElement('small');
   type.textContent = template.kind === 'text' ? 'Текст'
     : template.kind === 'image' ? 'Картинка'
-    : template.video ? 'Видео' : template.loop ? 'Анимация' : 'GIF';
+    : template.video || template.mediaType === 'mpeg1' || template.mediaType === 'video' ? 'Видео' : template.loop ? 'Анимация' : 'GIF';
   const metadata = document.createElement('div');
   metadata.className = 'libraryMeta';
+  if (template.savedMedia && template.deviceEntry) {
+    type.textContent += ' · ' + Math.ceil(template.encodedBytes / 1024) + ' КиБ';
+
+  }
   metadata.append(title, type);
   const add = document.createElement('button');
   add.type = 'button';
-  add.textContent = 'В ленту';
-  add.setAttribute('aria-label', 'Добавить в ленту: ' + template.text);
-  add.onclick = () => {
-    stop();
-    selected.screen = lanes.screen.push({ ...template }) - 1;
-    render();
-    byId('studioNote').textContent = 'Добавлено в ленту: ' + template.text;
-  };
+  add.className = 'include';
+  add.onclick = () => includeCard(template);
   tile.append(thumb, metadata);
-  if (!template.source || template.pinMedia) tile.append(add);
+  if (!template.source || template.pinMedia || template.savedMedia) tile.append(add);
+  updateTile(tile);
   const id = template.templateId || template.source || template.loop || template.text;
   if (template.deviceEntry) {
     tile.dataset.deviceEntry = template.deviceEntry.libraryKey;
-    const replace = document.createElement('button');
-    replace.textContent = 'Заменить';
-    replace.onclick = () => changeLibrary('PUT', template.deviceEntry);
     const remove = document.createElement('button');
-    remove.textContent = 'Удалить';
-    remove.onclick = () => changeLibrary('DELETE', template.deviceEntry);
-    tile.append(replace, remove);
+    remove.textContent = 'Удалить из библиотеки';
+    remove.onclick = () => template.savedMedia ? deleteLibraryMedia(template) : changeLibrary('DELETE', template.deviceEntry);
+    if (template.savedMedia) remove.textContent = 'Удалить файл';
+    if (template.deviceEntry.retainedPreset) remove.hidden = true;
+    const rename = document.createElement('button');
+    rename.type = 'button';
+    rename.textContent = 'Переименовать';
+    rename.onclick = async () => {
+      const name = window.prompt('Название на заколке', title.textContent)?.trim();
+      if (!name || name === title.textContent) return;
+      const note = byId('studioNote');
+      if (new TextEncoder().encode(name).length > 240) { note.textContent = 'Название слишком длинное.'; return; }
+      rename.disabled = true;
+      try {
+        fileNames = await request('/api/names', {method:'PUT', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({key:nameKey(template),name})});
+        title.textContent = name;
+        if (current() && nameKey(current()) === nameKey(template)) byId('fileNote').textContent = name;
+        drawList();
+        await updateStorage();
+        await updateDeviceCards();
+      } catch (error) { note.textContent = error.message; }
+      finally { rename.disabled = false; }
+    };
+    tile.append(rename);
+    tile.append(remove);
     byId('libraryGrid').append(tile);
     return;
   }
@@ -1223,41 +2117,173 @@ const offlineLibrary = location.protocol === 'file:';
 if (offlineLibrary) [...ownTemplates, ...templates].forEach(addTemplateTile);
 
 async function loadLibrary() {
-  const entries = await request('/api/library');
-  if (!Array.isArray(entries)) throw new Error('Не удалось прочитать библиотеку.');
-  byId('libraryGrid').querySelectorAll('[data-device-entry]').forEach(tile => tile.remove());
-  for (const entry of entries) {
+  const [entries, inventory, normal, moods, names] = await Promise.all([
+    request('/api/library'), readInventory(), request('/api/statuses?mode=normal'),
+    request('/api/statuses?mode=moods'), request('/api/names')
+  ]);
+  if (![entries,normal,moods,inventory.files].every(Array.isArray)) throw new Error('Не удалось прочитать библиотеку.');
+  fileNames = names;
+  const files = new Map(inventory.files.filter(file => file.id).map(file => [file.id,file]));
+  if (importCard?.savedMedia && !files.has(importCard.savedMedia) && !libraryBusy) {
+    importCard = null;
+    byId('importName').textContent = byId('importResult').textContent = '';
+  }
+  const stored = new Map([...moods,...normal,...entries].filter(entry => entry.media).map(entry => [entry.media,entry]));
+  const shown = new Set();
+  libraryMedia = new Map();
+  const tiles = byId('libraryGrid');
+  tiles.querySelectorAll('[data-device-entry]').forEach(tile => tile.remove());
+  const listedPresets = new Set(entries.map(item => item.preset || item.studio?.pin));
+  const retainedPresets = [];
+  for (const file of inventory.files) {
+    const pin = file.path?.match(/^\/media\/pin-(\d+)\.m1v$/)?.[1];
+    if (pin && !listedPresets.has(pin)) retainedPresets.push({libraryKey:pin,preset:pin,retainedPreset:true});
+  }
+  for (const item of [...entries, ...retainedPresets, ...files.values()]) {
+    const file = item.id ? item : files.get(item.media);
+    if (item.media && !file) continue;
+    if (file && shown.has(file.id)) continue;
+    const slot = file && inventory.cards.find(card => card.media === file.id);
+    const entry = item.id ? stored.get(item.id) || {media:item.id, statusText:slot?.text || '',
+      studio:{kind:item.kind || 'image',mediaType:item.mediaType,name:slot?.name || 'Файл ' + item.id.slice(0,8)}} : item;
     const settings = entry.studio || {};
-    const pin = pinterestTemplates.find(t => t.source.split('/').at(-2) === settings.pin);
-    const card = { ...makeCard(entry.statusText || ''), ...pin, ...settings, deviceEntry: entry };
-    if (entry.media) {
-      card.savedMedia = entry.media;
+    const pin = pinterestTemplates.find(t => t.source.split('/').at(-2) === (settings.pin || entry.preset));
+    const deviceEntry = entry.libraryKey ? entry : {...entry,libraryKey:'file-' + file.id,physicalOnly:true};
+    const card = {...makeCard(entry.statusText || ''), ...pin,...settings,deviceEntry};
+    if (pin && pin.kind === 'animation' && !file && !inventory.files.some(asset => asset.path === '/' + pin.pinMedia.replace(/\.(?:mp4|gif)$/i,'.m1v'))) continue;
+    if (file) {
+      shown.add(file.id);
+      card.savedMedia = file.id;
+      card.encodedBytes = file.bytes;
+
+      if (card.kind === 'image') { delete card.pinMedia; delete card.poster; }
+      if (!card.name && !card.text) card.name = 'Файл ' + file.id.slice(0,8);
       card.savedSignature = textSignature(card);
+      libraryMedia.set(file.id,card);
     }
     addTemplateTile(card);
   }
+  // Move text behind media while keeping stable device order within each group.
+  for (const tile of [...tiles.children]) if (tile.card.kind === 'text') tiles.append(tile);
+  filterLibrary();
+  markLive();
+  syncSaveButtons();
+  return [normal,moods];
 }
 
-async function changeLibrary(method, existing) {
-  const note = byId('studioNote');
-  const selectedCard = current();
-  if (method === 'PUT' && !selectedCard) { note.textContent = 'Выбери карточку в ленте.'; return; }
-  const oldName = existing?.studio?.name || existing?.statusText || 'карточку';
-  if (existing && !confirm(method === 'DELETE' ? 'Удалить «' + oldName + '» из библиотеки этой заколки?' :
-      'Заменить «' + oldName + '» выбранной карточкой из ленты?')) return;
+async function deleteLibraryMedia(template) {
+  if (!confirm('Удалить файл «' + (savedName(template) || template.name || template.text) + '» с заколки и из лент?')) return;
   try {
-    const key = existing?.libraryKey || 'user-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-    const body = { key, revision: existing?.revision || '' };
-    if (method === 'PUT') body.card = await uploadCard({...selectedCard});
-    await request('/api/library', {method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-    await loadLibrary();
-    await updateStorage();
-    note.textContent = method === 'DELETE' ? 'Удалено из библиотеки. Файлы действующих карточек сохраняются.' : 'Библиотека заколки сохранена.';
-  } catch (err) {
-    note.textContent = err.message;
-    await loadLibrary().catch(() => {});
+    const state = await request('/api/device-media', {method:'DELETE', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({media:template.savedMedia})});
+    stop();
+    for (const name of ['screen','mood']) {
+      const unchanged = savedLanes[name] === laneSnapshot(lanes[name]);
+      lanes[name] = lanes[name].filter(card => card.savedMedia !== template.savedMedia);
+      if (unchanged) savedLanes[name] = laneSnapshot(lanes[name]);
+      selected[name] = Math.max(0,Math.min(selected[name],lanes[name].length-1));
+    }
+    render(); showMemory(state); await loadLibrary(); await updateDeviceCards();
+  } catch (error) { byId('studioNote').textContent = error.message; }
+}
+const saveResults = new WeakMap();
+let importCard, libraryBusy = false;
+const importFile = byId('importFile');
+byId('importPanel').hidden = offlineLibrary;
+byId('importMode').replaceChildren(...Array.from(byId('videoMode').options, option => option.cloneNode(true)));
+function savedTile(card) {
+  if (!card || (card.kind === 'text' && card.savedSignature !== textSignature(card))) return;
+  const pin = studioSettings(card).pin;
+  return Array.from(byId('libraryGrid').children).find(tile => {
+    const entry = tile.card.deviceEntry;
+    return entry && !entry.physicalOnly && ((card.savedMedia && entry.media === card.savedMedia) ||
+      (!card.savedMedia && pin && entry.preset === pin));
+  });
+}
+function syncSaveButtons() {
+  if (offlineLibrary) return;
+  const busy = libraryBusy || byId('saveCatalog').disabled;
+  importFile.disabled = byId('importMode').disabled = byId('resetLane').disabled = busy;
+  if (importCard?.savedMedia) byId('importModeGroup').hidden = true;
+  byId('importSave').hidden = !importCard;
+  for (const [card, id, result] of [[current(),'saveTemplate','saveResult'],[importCard,'importSave','importResult']]) {
+    if (!card) continue;
+    const button = byId(id), note = byId(result), state = saveResults.get(card);
+    const tile = savedTile(card);
+    const done = !!tile && !state?.working;
+    button.toggleAttribute('data-done',done);
+    button.disabled = busy;
+    button.textContent = state?.working ? state.message : done ? '✓ В библиотеке · Открыть' :
+      state?.error ? 'Повторить сохранение' : 'Сохранить в библиотеку';
+    note.toggleAttribute('data-error',!!state?.error && !done);
+    note.textContent = done ? (state?.success || 'Уже на заколке') + ' · ' + cardTitle(tile.card) +
+      (tile.card.encodedBytes ? ' · ' + Math.ceil(tile.card.encodedBytes/1024) + ' КиБ' : '')
+      : state?.error || '';
   }
 }
+function revealSaved(tile) {
+  history.replaceState(null,'','#library');
+  routeEditor();
+  document.querySelector('[data-filter="all"]').click();
+  for (const item of byId('libraryGrid').children) item.toggleAttribute('data-saved',item===tile);
+  tile.querySelector('.libraryThumb').focus({preventScroll:true});
+  tile.scrollIntoView({block:'center',behavior:motionBehavior()});
+}
+async function changeLibrary(method, existing, card = current()) {
+  if (libraryBusy || byId('saveCatalog').disabled) return;
+  const note = byId('studioNote');
+  const adding = method === 'PUT';
+  if (adding && !card) return;
+  if (adding && savedTile(card)) return revealSaved(savedTile(card));
+  const oldName = existing?.studio?.name || existing?.statusText || 'карточку';
+  if (!adding && !confirm('Удалить «' + oldName + '» из библиотеки этой заколки?')) return;
+  stop();
+  libraryBusy = true;
+  const progress = message => {
+    if (adding) saveResults.set(card,{working:true,message});
+    syncSaveButtons();
+  };
+  byId('saveCatalog').disabled = byId('showCard').disabled = true;
+  document.querySelector('.editorPanel').inert = true;
+  note.textContent = adding ? '' : 'Удаляем…';
+  progress('Подготовка файла…');
+  try {
+    const key = existing?.libraryKey || 'user-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    const body = {key, revision:existing?.revision || ''};
+    if (adding) body.card = await prepareCard(card,{...card},progress);
+    const already = adding && savedTile(card);
+    if (!already) {
+      progress('Запись в библиотеку…');
+      await request('/api/library',{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    }
+    progress('Проверка на заколке…');
+    await loadLibrary();
+    if (adding) {
+      const tile = savedTile(card) || Array.from(byId('libraryGrid').children).find(t => t.dataset.deviceEntry===key);
+      if (!tile) throw new Error('Запись не найдена при проверке.');
+      saveResults.set(card,{success:already ? 'Уже на заколке' : 'Сохранено на заколке'});
+      if (card === importCard) {
+        byId('importModeGroup').hidden = true;
+        byId('importName').textContent = '';
+      }
+    } else note.textContent = 'Удалено из библиотеки.';
+    updateStorage();
+    updateDeviceCards();
+  } catch (err) {
+    if (adding) saveResults.set(card,{error:'Сохранение не подтверждено. ' + err.message});
+    else note.textContent = err.message;
+  } finally {
+    libraryBusy = false;
+    document.querySelector('.editorPanel').inert = false;
+    byId('saveCatalog').disabled = false;
+    byId('showCard').disabled = !current();
+    syncSaveButtons();
+  }
+}
+byId('importSave').onclick = () => changeLibrary('PUT',null,importCard);
+byId('importMode').onchange = event => {
+  if (importCard) importCard.videoMode = event.target.value;
+};
 
 function readMediaData(file) {
   return new Promise((resolve, reject) => {
@@ -1274,7 +2300,7 @@ byId('saveTemplate').onclick = async () => {
   const note = byId('studioNote');
   const { file, url, ...template } = current();
   if (template.kind === 'text' ? !template.text.trim() : !file && !template.mediaData && !template.pinMedia && !template.loop) {
-    note.textContent = template.kind === 'text' ? 'Сначала введи текст карточки.' : 'Сначала выбери медиафайл.';
+    note.textContent = template.kind === 'text' ? 'Текст не заполнен.' : 'Нужен медиафайл.';
     return;
   }
   stop();
@@ -1305,7 +2331,10 @@ let activitySentAt = 0;
 function recordActivity(event) {
   if (!event.isTrusted || Date.now() - activitySentAt < 15000) return;
   activitySentAt = Date.now();
-  fetch('/api/session/activity', { method: 'POST' }).catch(() => {});
+  const at = activitySentAt;
+  fetch('/api/session/activity', {method:'POST'}).then(response => {
+    if (response.ok && liveState) { connectionUntil = at + 300000; clockStatus(); }
+  }).catch(() => {});
 }
 document.addEventListener('click', recordActivity);
 document.addEventListener('input', recordActivity);
@@ -1375,10 +2404,34 @@ function paintCardText(context, card, phase, motion, strip = false, backgroundOn
 
 const MaxCardBytes = 3000000;
 const MaxCardFrames = 900;
+const videoLimit = card => card.video && card.videoMode !== 'compact' ? 5000000 : MaxCardBytes;
+const encodedFiles = new WeakMap();
+const videoStats = new WeakMap();
+
+async function checkMovie(file) {
+  const invalid = () => { throw new Error('Нужна карточка DHM1 с видео MPEG-1 320×170 до 3 МБ.'); };
+  if (file.size < 24 || file.size > MaxCardBytes) invalid();
+  const data = new DataView(await file.arrayBuffer());
+  const start = 8+data.getUint32(4,true);
+  if (data.getUint32(0)!==0x44484d31 || start < 12 || start>32008 || start+8>file.size ||
+      data.getUint16(8)!==0xffd8 || data.getUint32(start)!==0x1b3 ||
+      (data.getUint32(start+4)>>>8)!==((320<<12)|170)) invalid();
+  const fps = JSMpeg.Decoder.MPEG1Video.PICTURE_RATE[data.getUint8(start+7)&15];
+  let frames=0;
+  for (let i=start;i+8<=file.size;i++) {
+    const code=data.getUint32(i);
+    if (code===0x1b3 && (data.getUint32(i+4)>>>8)!==((320<<12)|170)) invalid();
+    if (code!==0x100) continue;
+    if (![1,2].includes((data.getUint8(i+5)>>3)&7)) invalid();
+    frames++;
+  }
+  if (!frames || !fps || frames>MaxCardFrames || frames/fps>30.05) invalid();
+  videoStats.set(file,{mpeg:true,frames,fps,ms:frames*1000/fps});
+}
 
 function mediaSource(card) {
   const source = card.url || card.pinMedia || card.mediaData;
-  if (!source) throw new Error('Выбери файл для карточки.');
+  if (!source) throw new Error('Для карточки нужен файл.');
   return source;
 }
 
@@ -1392,8 +2445,8 @@ function waitForMedia(element, event, start) {
       else resolve();
     };
     const success = () => finish();
-    const failed = () => finish(new Error('Safari не смог прочитать медиафайл.'));
-    const timeout = setTimeout(failed, 10000);
+    const failed = () => finish(new Error('Не удалось прочитать ' + (event === 'seeked' ? 'кадр видео' : 'медиафайл') + '.', {cause:'media_read'}));
+    const timeout = setTimeout(failed, 15000);
     element.addEventListener(event, success);
     element.addEventListener('error', failed);
     start();
@@ -1427,11 +2480,15 @@ async function packAnimation(parts) {
   return new Blob(blocks, {type: 'application/octet-stream'});
 }
 
-async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, fitFrames = false) {
+async function encodeScreenCard(card, budget = videoLimit(card), tryPacking = true, fitFrames = false, progress) {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
   canvas.height = 170;
   const context = canvas.getContext('2d');
+  if (card.file && card.mediaType==='mpeg1') {
+    await checkMovie(card.file);
+    return card.file;
+  }
   const parts = [new Uint8Array([68, 72, 67, 49])];
   let total = 4;
   let frames = 0;
@@ -1450,14 +2507,60 @@ async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, 
       const bytes = Uint8Array.from(atob(jpeg), char => char.charCodeAt(0));
       if (bytes.length <= limit) return bytes;
     }
-    throw new Error('Кадр не помещается. Для анимации попробуй более короткий клип.');
+    throw new Error('Кадр не помещается. Нужен более короткий клип.');
   }
 
-  function addFrame(delay, expectedFrames) {
+  let mediaQualities = [0.78, 0.72, 0.65, 0.58, 0.50, 0.42];
+  // Compare the pixels Safari actually decodes, including JPEG chroma subsampling.
+  const comparison = document.createElement('canvas');
+  comparison.width = canvas.width;
+  comparison.height = canvas.height;
+  const reader = comparison.getContext('2d', { willReadFrequently: true });
+  async function decodedPixels(jpeg) {
+    const url = URL.createObjectURL(new Blob([jpeg], {type:'image/jpeg'}));
+    try {
+      const image = new Image();
+      await waitForMedia(image, 'load', () => { image.src = url; });
+      reader.drawImage(image, 0, 0);
+      return reader.getImageData(0, 0, canvas.width, canvas.height).data;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function closeEnough(first, second, rms, localRms) {
+    let sum = 0;
+    for (let y = 0; y < canvas.height; y += 8) {
+      for (let x = 0; x < canvas.width; x += 8) {
+        let block = 0;
+        const bottom = Math.min(y + 8, canvas.height);
+        for (let row = y; row < bottom; row++) {
+          let i = (row * canvas.width + x) * 4;
+          for (let col = 0; col < 8; col++, i += 4) {
+            const r = first[i] - second[i], g = first[i+1] - second[i+1], b = first[i+2] - second[i+2];
+            block += r*r + 2*g*g + b*b;
+          }
+        }
+        if (block > (bottom-y) * 8 * 4 * localRms * localRms) return false;
+        sum += block;
+      }
+    }
+    return sum <= canvas.width * canvas.height * 4 * rms * rms;
+  }
+  async function addFrame(delay, expectedFrames, qualities = [0.95, 0.91, 0.86, 0.80, 0.72, 0.62, 0.52]) {
     if (++frames > MaxCardFrames) throw new Error('Анимация содержит больше 900 кадров.');
     const remaining = Math.max(1, (expectedFrames || frames) - frames + 1);
     const limit = Math.min(32000, Math.floor((frameBudget - total) / remaining) - 4);
-    const bytes = encodeJpeg([0.95, 0.91, 0.86, 0.80, 0.72, 0.62, 0.52], limit);
+    let bytes = encodeJpeg(qualities, limit);
+    if (qualities === mediaQualities && (card.video ? ['B','C'].includes(card.compressionTest) : card.compressionTest !== 'A')) {
+      const strong = card.compressionTest === 'C';
+      const reference = await decodedPixels(bytes);
+      for (const quality of (strong ? [0.33, 0.43, 0.50, 0.64] : [0.50, 0.64])) {
+        const candidate = encodeJpeg([quality], Infinity);
+        if (candidate.length >= bytes.length * 0.96) break;
+        if (closeEnough(reference, await decodedPixels(candidate), strong ? 10 : 7, strong ? 32 : 24)) {
+          bytes = candidate;
+          break;
+        }
+      }
+    }
     const duration = Math.max(20, Math.min(65535, Math.round(delay)));
     if (previousFrame?.length === bytes.length && bytes.every((value, i) => value === previousFrame[i])) {
       const combined = (previousHeader[2] | previousHeader[3] << 8) + duration;
@@ -1468,7 +2571,7 @@ async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, 
       }
     }
     if (total + 4 + bytes.length > frameBudget) {
-      throw new Error('Анимация не помещается в память заколки. Выбери более короткий файл.');
+      throw new Error('Анимация не помещается в память заколки. Нужен более короткий файл.');
     }
     previousHeader = new Uint8Array([bytes.length & 255, bytes.length >> 8, duration & 255, duration >> 8]);
     previousFrame = bytes;
@@ -1485,17 +2588,33 @@ async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, 
       pixels[dst + 1] = color >> 8;
     }
     const preview = encodeJpeg([0.65, 0.45, 0.25, 0.13]);
+    let compactStill;
+    if (card.kind === 'image') {
+      for (const quality of [0.72, 0.86, 0.94]) {
+        const jpeg = encodeJpeg([quality], Infinity);
+        if (jpeg.length > 32000 || jpeg.length + 8 > budget) break;
+        if (closeEnough(rgba, await decodedPixels(jpeg), 10, 30)) {
+          const header = new DataView(new ArrayBuffer(4));
+          header.setUint16(0, jpeg.length, true);
+          header.setUint16(2, 100, true);
+          compactStill = new Blob(['DHC1', header, jpeg], {type:'application/octet-stream'});
+          break;
+        }
+      }
+    }
     if (typeof CompressionStream === 'function') {
       const compressed = await new Response(new Blob([pixels]).stream()
         .pipeThrough(new CompressionStream('deflate'))).blob();
       if (compressed.size + 4 < pixels.length && compressed.size + preview.length + 8 <= budget) {
         const header = new DataView(new ArrayBuffer(4));
         header.setUint32(0, compressed.size, true);
+        if (compactStill && compactStill.size < compressed.size + preview.length + 8) return compactStill;
         return new Blob(['DHZ1', header, compressed, preview], { type: 'application/octet-stream' });
       }
     }
+    if (compactStill && compactStill.size < pixels.length + preview.length + 4) return compactStill;
     if (pixels.length + preview.length + 4 > budget) {
-      addFrame(100, 1);
+      await addFrame(100, 1);
       return new Blob(parts, { type: 'application/octet-stream' });
     }
     return new Blob(['DHR1', pixels, preview], { type: 'application/octet-stream' });
@@ -1548,13 +2667,13 @@ async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, 
     const count = Math.ceil(period / 40);
     for (let frame = 0; frame < count; frame++) {
       paintCardText(context, card, frame / count, motion);
-      addFrame(period / count, count);
+      await addFrame(period / count, count);
     }
   } else if (card.loop) {
     for (let phase = 0; phase < 4; phase++) {
       const frame = loopCanvas(card.loop, phase);
       paintMedia(frame, frame.width, frame.height, false);
-      addFrame(400);
+      await addFrame(400);
     }
   } else if (card.video) {
     const video = document.createElement('video');
@@ -1563,31 +2682,85 @@ async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, 
     video.preload = 'auto';
     let localVideo;
     try {
-      if (card.pinMedia) {
+      if (card.file) {
+        localVideo = URL.createObjectURL(card.file);
+      } else if (card.pinMedia) {
         const response = await fetch(card.pinMedia);
         if (!response.ok) throw new Error('Видео не загрузилось.');
         localVideo = URL.createObjectURL(await response.blob());
       }
-      await waitForMedia(video, 'loadeddata', () => { video.src = localVideo || mediaSource(card); });
+      await waitForMedia(video, 'loadeddata', () => { video.src = localVideo || mediaSource(card); video.load(); });
+      async function seek(time) {
+        if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - time) < 0.0001) return;
+        await waitForMedia(video, 'seeked', () => { video.currentTime = time; });
+      }
       if (!Number.isFinite(video.duration) || video.duration <= 0 || video.duration > 30) {
-        throw new Error('Выбери видео длиной до 30 секунд.');
+        throw new Error('Максимальная длина видео — 30 секунд.');
       }
-      // Sample the clip at the chosen quality before budgeting its frame count.
-      let largest = 0;
-      for (const fraction of [0, 0.25, 0.5, 0.75]) {
-        if (fraction) await waitForMedia(video, 'seeked', () => { video.currentTime = video.duration * fraction; });
-        paintMedia(video, video.videoWidth, video.videoHeight);
-        largest = Math.max(largest, encodeJpeg([0.91, 0.86, 0.80]).length);
+      // Estimate bytes at multiple JPEG qualities before lowering the frame rate.
+      const target = Math.max(1,Math.min(MaxCardFrames, Math.round(video.duration*30)));
+      if (card.compressionTest || card.videoMode !== 'smooth') {
+        try {
+          const encoder = new HairClipMpeg();
+          const mode = card.compressionTest || card.videoMode;
+          const initial = mode==='quality'||mode==='A' ? 2 : mode==='compact'||mode==='C' ? 4 : 3;
+          const limit = Math.min(MaxCardBytes,budget);
+          let used = 12, q = initial;
+          const chunks = ['DHM1'];
+          for (let i=0;i<target;i++) {
+            await seek((i+.5)*video.duration/target);
+            paintMedia(video,video.videoWidth,video.videoHeight);
+            if (!i) {
+              const thumb = encodeJpeg([.65,.5,.35,.2]);
+              const header = new DataView(new ArrayBuffer(4));
+              header.setUint32(0,thumb.length,true);
+              chunks.push(header,thumb);
+              used+=thumb.length;
+            }
+            const bytes = encoder.frame(context.getImageData(0,0,320,170).data,i,q);
+            used+=bytes.length;
+            if (used>limit) throw new Error('Видео MPEG-1 не помещается. Сократите длительность.');
+            chunks.push(bytes);
+            if (i%15===14) {
+              const pace=used/limit-(i+1)/target;
+              if (pace>.035 && q<16) q++;
+              else if (pace<-.025 && q>initial) q--;
+            }
+            if (progress && i%8===0) progress(Math.round(100*(i+1)/target));
+          }
+          chunks.push(new Uint8Array([0,0,1,183]));
+          const movie=new Blob(chunks,{type:'application/octet-stream'});
+          videoStats.set(movie,{mpeg:true,frames:target,ms:target*1000/30,fps:30});
+          return movie;
+        } catch (error) {
+          if (error.name==='AbortError' || error.cause==='media_read' || card.compressionTest) throw error;
+          console.warn('Переход на JPEG',error);
+        }
       }
-      await waitForMedia(video, 'seeked', () => { video.currentTime = 0; });
-      const count = Math.min(Math.round(video.duration * 25), Math.floor((frameBudget - 4) / (largest * 1.08 + 4)));
-      if (count < 2) throw new Error('Для этого видео мало свободного места. Удали старый файл или укороти видео.');
-      for (let frame = 0; frame < count; frame++) {
-        if (frame) await waitForMedia(video, 'seeked', () => {
-          video.currentTime = frame * video.duration / count;
+      const samples = Math.min(12,target);
+      const levels = [.78,.72,.67,.62,.58,.54,.50,.46,.42,.38,.34,.30];
+      const costs = levels.map(() => 0);
+      for (let i=0;i<samples;i++) {
+        await seek(video.duration*(i+.5)/samples);
+        paintMedia(video,video.videoWidth,video.videoHeight);
+        levels.forEach((quality,index) => {
+          costs[index] += (canvas.toDataURL('image/jpeg',quality).length - 23)*.75 + 4;
         });
+      }
+      const compact = card.videoMode === 'compact';
+      const floor = levels.indexOf(compact ? .42 : .46);
+      const safeBudget = budget * (pack && !fitFrames ? 1.025 : .96);
+      const count = Math.max(1, Math.min(target, Math.floor(safeBudget*samples/costs[floor])));
+      const best = costs.findIndex(size => size*count/samples <= safeBudget);
+      mediaQualities = levels.slice(best < 0 ? floor : best);
+      const endMs = Math.round(video.duration*1000);
+      for (let frame = 0; frame < count; frame++) {
+        // Sampling inside each interval avoids duplicate seeks on frame boundaries.
+        await seek((frame+.5)*video.duration/count);
         paintMedia(video, video.videoWidth, video.videoHeight);
-        addFrame(video.duration * 1000 / count, count);
+        const delay = Math.round((frame+1)*endMs/count) - Math.round(frame*endMs/count);
+        await addFrame(delay, count, mediaQualities);
+        if (progress && frame%8===0) progress(Math.round(100*(frame+1)/count));
       }
     } finally {
       video.removeAttribute('src');
@@ -1613,7 +2786,7 @@ async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, 
       }
       pixels.getContext('2d').putImageData(new ImageData(frame.pixels, frame.width, frame.height), 0, 0);
       paintMedia(pixels, frame.width, frame.height);
-      addFrame(frame.delay, count);
+      await addFrame(frame.delay, count, mediaQualities);
     }
   } else {
     const image = new Image();
@@ -1622,36 +2795,67 @@ async function encodeScreenCard(card, budget = MaxCardBytes, tryPacking = true, 
     return stillCard();
   }
   if (!frames) throw new Error('В файле нет кадров.');
+  function result(blob) {
+    if (card.video) {
+      let ms = 0;
+      for (let i=1;i<parts.length;i+=2) ms += parts[i][2] | parts[i][3] << 8;
+      videoStats.set(blob, {frames:(parts.length-1)/2,ms,fps:frames*1000/ms,fallback:card.videoMode!=='smooth'});
+    }
+    return blob;
+  }
   if (pack && parts.length > 3) {
     const packed = await packAnimation(parts);
-    if (packed.size < total && packed.size <= budget) return packed;
-    if (total > budget && !fitFrames) return encodeScreenCard(card, budget, true, true);
+    if (packed.size < total && packed.size <= budget) return result(packed);
+    if (total > budget && !fitFrames) return encodeScreenCard(card, budget, true, true, progress);
   }
-  return new Blob(parts, { type: 'application/octet-stream' });
+  return result(new Blob(parts, { type: 'application/octet-stream' }));
 }
 
-async function uploadCard(card) {
+async function encodeForClip(card, progress) {
+  const cached = card.file && encodedFiles.get(card.file);
+  const key = [card.videoMode,card.compressionTest].join('/');
+  const available = (await request('/api/state')).storage?.uploadBytes;
+  const budget = Math.min(Number.isFinite(available) ? available : MaxCardBytes,videoLimit(card));
+  if (cached?.key === key) {
+    if (cached.blob.size > budget) throw new Error('Для просмотренного файла больше нет места на заколке.');
+    return cached.blob;
+  }
+  if (budget < 1024) throw new Error('Память заколки заполнена.');
+  let media;
+  try {
+    media = await encodeScreenCard(card, budget, true, false, progress);
+  } catch (error) {
+    if (!card.video || error.cause !== 'media_read') throw error;
+    media = await encodeScreenCard(card, budget, true, false, progress);
+  }
+  if (media.size > budget) throw new Error('В памяти заколки не хватает места для этой карточки.');
+  if (card.file) encodedFiles.set(card.file,{key,blob:media});
+  return media;
+}
+
+async function uploadCard(card, progress = message => { byId('studioNote').textContent = message; }) {
   const statusText = card.kind === 'text' ? card.text.trim() : '';
   const studio = studioSettings(card);
   if (card.kind === 'animation' && studio.pin) return { statusText, preset: studio.pin, studio };
   if (card.legacy && card.savedSignature === textSignature(card)) {
     return { ...card.legacy, studio };
   }
-  if (card.kind === 'text' && !statusText) throw new Error('Добавь текст в текстовую карточку.');
+  if (card.kind === 'text' && !statusText) throw new Error('Текст не заполнен.');
   if (new TextEncoder().encode(statusText).length > 120) throw new Error('Максимум 120 байт текста.');
   if (card.savedMedia && (card.kind !== 'text' || card.savedSignature === textSignature(card))) {
     return { statusText, media: card.savedMedia, studio };
   }
-  const available = (await request('/api/state')).storage?.uploadBytes;
-  const budget = Number.isFinite(available) ? Math.min(available, MaxCardBytes) : MaxCardBytes;
-  if (budget < 1024) throw new Error('Память заколки заполнена.');
-  const media = await encodeScreenCard(card, budget);
-  if (media.size > budget) throw new Error('В памяти заколки не хватает места для этой карточки.');
+  const media = await encodeForClip(card, percent => {
+    progress('Подготовка видео · '+percent+'%');
+  });
+  progress('Передача на заколку · ' + (media.size/1000000).toFixed(2)+' МБ');
   const upload = new FormData();
   upload.append('media', media, 'card.dhc');
   const result = await request('/api/media', {
     method: 'POST', headers: { 'X-HairClip-Media': 'DHC1' }, body: upload
-  }, 75000);
+  }, 150000);
+  studio.encodedBytes = media.size;
+  if (videoStats.get(media)?.mpeg) studio.mediaType='mpeg1';
   return { statusText, media: result.media, studio };
 }
 
@@ -1665,15 +2869,53 @@ function studioSettings(card) {
     if (!mediaType && (card.file || card.pinMedia || card.mediaData)) mediaType = card.video ? 'video' : 'gif';
   }
   return { kind, color, second, background, ink, size, motion, speed, duration, name: name?.slice(0, 100),
+    sourceBytes: card.file?.size ?? card.sourceBytes, encodedBytes: card.encodedBytes, compressionTest: card.compressionTest,
+    libraryKey: card.deviceEntry?.libraryKey || card.libraryKey,
     pin: pin?.source.split('/').at(-2), mediaType, textRender: kind === 'text' ? 2 : undefined };
 }
 
 function textSignature(card) {
-  const { duration, name, ...appearance } = studioSettings(card);
+  const { duration, name, encodedBytes, libraryKey, ...appearance } = studioSettings(card);
   return JSON.stringify([card.text, appearance]);
 }
 
 let listsReady = false;
+function fromSavedCard(entry) {
+    const settings = entry.studio || {};
+    const card = { ...makeCard(entry.statusText || ''), ...settings };
+    const pin = pinterestTemplates.find(template => template.source.split('/').at(-2) === (settings.pin || entry.preset));
+    if (pin) Object.assign(card, { kind: pin.kind, name: settings.name || pin.name, pinMedia: pin.pinMedia, video: pin.video, poster: pin.poster });
+    if (entry.media) {
+      card.savedMedia = entry.media;
+      if (card.kind === 'image') { delete card.pinMedia; delete card.poster; }
+      if (!settings.kind && !entry.statusText) card.kind = 'image';
+      if (card.kind !== 'text' || settings.textRender === 2 || !entry.studio)
+        card.savedSignature = textSignature(card);
+    } else if (entry.jpeg || entry.frames) {
+      card.legacy = { statusText: entry.statusText, jpeg: entry.jpeg, frames: entry.frames, frameMs: entry.frameMs };
+      if (entry.jpeg && !settings.kind) card.kind = 'image';
+      card.savedSignature = textSignature(card);
+    }
+    return card;
+}
+byId('resetLane').onclick = async () => {
+  if (!listsReady || byId('saveCatalog').disabled ||
+      !confirm('Заменить черновик этой ленты списком с заколки? Изменения на телефоне будут потеряны.')) return;
+  stop();
+  const name = lane;
+  byId('studioControls').inert = true;
+  try {
+    const list = await request('/api/statuses?mode=' + (name === 'screen' ? 'normal' : 'moods'));
+    const items = list.map(fromSavedCard);
+    lanes[name].forEach(release);
+    lanes[name] = items;
+    selected[name] = 0;
+    savedLanes[name] = laneSnapshot(items);
+    render();
+    byId('studioNote').textContent = 'Загружена лента с заколки.';
+  } catch { byId('studioNote').textContent = 'Не удалось прочитать ленту. Черновик сохранён.'; }
+  finally { byId('studioControls').inert = false; }
+};
 async function restoreSavedLists() {
   if (location.protocol === 'file:') {
     byId('studioControls').inert = false;
@@ -1683,30 +2925,14 @@ async function restoreSavedLists() {
   byId('loadNote').textContent = 'Загружаем ленты с заколки…';
   try {
     const modes = [['screen', 'normal'], ['mood', 'moods']];
-    await loadLibrary();
-    const lists = await Promise.all(modes.map(([, mode]) => request('/api/statuses?mode=' + mode)));
+    const lists = await loadLibrary();
     if (!lists.every(Array.isArray)) throw new Error('invalid_catalog');
     for (const [index, [name]] of modes.entries()) {
-      if (!Array.isArray(lists[index]) || !lists[index].length) continue;
-      lanes[name] = lists[index].map(entry => {
-        const settings = entry.studio || {};
-        const card = { ...makeCard(entry.statusText || ''), ...settings };
-        const pin = pinterestTemplates.find(template => template.source.split('/').at(-2) === settings.pin);
-        if (pin) Object.assign(card, { pinMedia: pin.pinMedia, video: pin.video, poster: pin.poster });
-        if (entry.media) {
-          card.savedMedia = entry.media;
-          if (!settings.kind && !entry.statusText) card.kind = 'image';
-          if (card.kind !== 'text' || settings.textRender === 2 || !entry.studio)
-            card.savedSignature = textSignature(card);
-        } else if (entry.jpeg || entry.frames) {
-          card.legacy = { statusText: entry.statusText, jpeg: entry.jpeg, frames: entry.frames, frameMs: entry.frameMs };
-          if (entry.jpeg && !settings.kind) card.kind = 'image';
-          card.savedSignature = textSignature(card);
-        }
-        return card;
-      });
+      lanes[name] = lists[index].map(fromSavedCard);
       selected[name] = 0;
+      savedLanes[name] = laneSnapshot(lanes[name]);
     }
+    await recoverDraft();
     render();
     listsReady = true;
     byId('studioControls').inert = false;
@@ -1717,48 +2943,86 @@ async function restoreSavedLists() {
   }
 }
 
+// Remember each successful media upload even if a later card or catalog write fails.
+async function prepareCard(card, snapshot, progress) {
+  const uploaded = await uploadCard(snapshot,progress);
+  if (uploaded.media && textSignature(card) === textSignature(snapshot) &&
+      card.url === snapshot.url && card.pinMedia === snapshot.pinMedia &&
+      card.mediaData === snapshot.mediaData && card.file === snapshot.file &&
+      card.loop === snapshot.loop && card.videoMode === snapshot.videoMode) {
+    card.savedMedia = uploaded.media;
+    card.encodedBytes = uploaded.studio?.encodedBytes;
+    card.savedSignature = textSignature(snapshot);
+    if (card.file && card.url && card.kind !== 'text') {
+      card.sourceBytes = card.file.size;
+      card.mediaType = uploaded.studio?.mediaType;
+      URL.revokeObjectURL(card.url);
+      delete card.url;
+      delete card.file;
+      card.video = false;
+      card.savedSignature = textSignature(card);
+      if (card === current()) render();
+    }
+  }
+  if (uploaded.media && snapshot.name && !fileNames['file-' + uploaded.media] && !libraryMedia.has(uploaded.media)) {
+    const labels = await request('/api/names', {method:'PUT', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({key:'file-' + uploaded.media, name:Array.from(snapshot.name).slice(0,60).join('')})});
+    Object.assign(fileNames, labels);
+  }
+  return uploaded;
+}
+
 async function saveToClip(showSelected) {
-  if (!listsReady) return;
+  if (!listsReady || byId('saveCatalog').disabled) return;
   const show = byId('showCard');
   const save = byId('saveCatalog');
   const note = byId('studioNote');
+  stop();
+  const savingLane = lane;
   const mode = lane === 'mood' ? 'moods' : 'normal';
   const originals = showSelected ? [current()] : [...cards()];
+  if (showSelected && !originals[0]) return;
   const items = originals.map(card => ({ ...card }));
-  if (!items.length || items.length > 12) {
-    note.textContent = 'В списке должно быть от 1 до 12 карточек.';
+  if (items.length > 12) {
+    note.textContent = 'В списке должно быть не больше 12 карточек.';
     return;
   }
   show.disabled = save.disabled = true;
+  syncSaveButtons();
   try {
     const uploaded = [];
     for (const card of items) {
       note.textContent = 'Готовим карточку ' + (uploaded.length + 1) + ' из ' + items.length + '…';
-      uploaded.push(await uploadCard(card));
+      const entry = await prepareCard(originals[uploaded.length], card);
+      const duplicate = uploaded.findIndex(other => (entry.media && entry.media === other.media) ||
+        (entry.preset && entry.preset === other.preset));
+      if (duplicate >= 0 && !card.compressionTest && !items[duplicate].compressionTest) {
+        note.textContent = 'Один файл в карточках № ' + (duplicate+1) + ' и № ' + (uploaded.length+1) + '. Перед сохранением нужно убрать повтор.';
+        return;
+      }
+      uploaded.push(entry);
     }
+    const snapshot = laneSnapshot(uploaded.map((entry,i) => entry.media && items[i].file
+      ? {...items[i], savedMedia:entry.media, url:undefined, file:undefined, sourceBytes:items[i].file.size, mediaType:entry.studio?.mediaType}
+      : {...items[i], savedMedia:entry.media || items[i].savedMedia}));
     const result = await request(showSelected ? '/api/status' : '/api/statuses?mode=' + mode, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(showSelected ? uploaded[0] : uploaded)
     });
-    items.forEach((snapshot, i) => {
-      const card = originals[i];
-      if (uploaded[i].media && textSignature(card) === textSignature(snapshot) &&
-          card.url === snapshot.url && card.pinMedia === snapshot.pinMedia &&
-          card.mediaData === snapshot.mediaData && card.file === snapshot.file &&
-          card.loop === snapshot.loop) {
-        card.savedMedia = uploaded[i].media;
-        card.savedSignature = textSignature(snapshot);
-      }
-    });
-    note.textContent = showSelected ? 'Карточка показана на заколке.' : 'Список сохранён на заколке.';
+    if (!showSelected) savedLanes[savingLane] = snapshot;
+    pendingChanges();
+    await loadLibrary().catch(() => { byId('loadNote').textContent = 'Для сверки библиотеки требуется обновление страницы.'; });
+    note.textContent = showSelected ? 'Карточка показана на заколке.' : 'Лента сохранена на заколке.';
     if (showSelected) showMemory(result);
     else updateStorage();
     updateDeviceCards();
   } catch (error) {
     note.textContent = 'Заколка не подтвердила сохранение. ' + error.message;
   } finally {
-    show.disabled = save.disabled = false;
+    show.disabled = !current();
+    save.disabled = false;
+    syncSaveButtons();
   }
 }
 
@@ -1768,216 +3032,177 @@ byId('saveCatalog').onclick = () => saveToClip(false);
 updateStorage();
 byId('retryLists').onclick = restoreSavedLists;
 restoreSavedLists();
-const wifi = {
-  page: byId('wifiPage'), form: byId('wifiForm'), choices: byId('wifiChoices'),
-  networks: byId('wifiNetworks'), scan: byId('wifiScan'),
-  passwordBox: byId('wifiPasswordBox'), password: byId('wifiPassword'),
-  connect: byId('wifiConnect'), disconnect: byId('wifiDisconnect'), status: byId('wifiStatus'), update: byId('wifiUpdate'),
-  ota: byId('otaStatus'), progress: byId('otaProgress')
-};
-let wifiRun = 0;
-let wifiBusy = false;
-let wifiConnected = false;
-let selectedNetwork;
-
-const wifiErrors = {
-  invalid_password: 'Для защищённой сети нужен пароль длиной 8–63 байта.',
-  connection_failed: 'Заколка не подключилась. Проверь пароль и сигнал сети.',
-  busy: 'Дождись окончания обновления прошивки.',
-  disconnect_failed: 'Заколка не смогла отключиться от внешней сети. Попробуй ещё раз.',
-  source_unconfigured: 'Источник обновлений ещё не настроен.',
-  source_unreachable: 'Источник недоступен. Проверь интернет и попробуй снова.',
-  time_unavailable: 'Заколка не смогла установить время для проверки HTTPS.',
-  wifi_required: 'Сначала подключи заколку к сети с интернетом.',
-  checksum_mismatch: 'Контрольная сумма не совпала. Прошивка не переключена.',
-  invalid_image: 'Плата отклонила образ прошивки.'
-};
-
-function wifiControls() {
-  const secured = Boolean(selectedNetwork?.secured);
-  wifi.passwordBox.hidden = !secured;
-  wifi.password.disabled = !secured || wifiBusy;
-  wifi.password.required = secured;
-  wifi.networks.disabled = wifiBusy;
-  wifi.scan.disabled = wifiBusy;
-  wifi.connect.disabled = wifiBusy || !selectedNetwork;
-  wifi.disconnect.hidden = !wifiConnected;
-  wifi.disconnect.disabled = wifiBusy || !wifiConnected;
-  wifi.update.disabled = wifiBusy || !wifiConnected;
+const updatePage = byId('wifiPage');
+const sourceField = byId('manifestUrl');
+const action = byId('wifiUpdate');
+const otaNote = byId('wifiStatus');
+const meter = byId('otaProgress');
+const sourceKey = 'digital-hairclip-update-url';
+let starting = false, installed, availableUpdate;
+function httpsUrl(value) {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error('Требуется HTTPS-адрес без логина и пароля.');
+  return url.href;
 }
-
-async function wifiRequest(path, body) {
+function clearRelease() {
+  availableUpdate = undefined;
+  action.textContent = 'Проверить обновления';
+  action.disabled = starting || !installed || !sourceField.value.trim();
+  otaNote.textContent = sourceField.value.trim() ? '' : 'Источник обновлений пока не настроен.';
+}
+const defaultSource = byId('defaultUpdateSource');
+defaultSource.onclick = () => {
+  if (starting || !installed?.defaultUrl) return;
+  sourceField.value = installed.defaultUrl;
+  try { localStorage.removeItem(sourceKey); } catch {}
+  clearRelease();
+};
+sourceField.oninput = clearRelease;
+async function readUpdateStatus() {
+  action.disabled = true;
+  const status = byId('otaStatus');
+  try {
+    installed = await request('/api/ota');
+    if (!installed.board || !installed.maxSize || !Number.isInteger(installed.build)) throw new Error();
+    status.textContent = 'Установлена сборка ' + installed.build;
+    if (!sourceField.value) {
+      try { sourceField.value = localStorage.getItem(sourceKey) || ''; } catch {}
+      sourceField.value ||= installed.url || installed.defaultUrl || '';
+    }
+    defaultSource.hidden = !installed.defaultUrl;
+    clearRelease();
+  } catch {
+    installed = undefined;
+    status.textContent = 'Нет ответа от заколки. Для повторной проверки — «Лента» → «Настройки».';
+  }
+}
+async function download(url, limit, timeout) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 4500);
-  const opts = { cache: 'no-store', signal: controller.signal };
-  if (body !== undefined) {
-    opts.method = 'POST';
-    opts.headers = { 'Content-Type': 'application/json' };
-    opts.body = JSON.stringify(body);
-  }
+  const timer = setTimeout(() => controller.abort(),timeout);
   try {
-    const response = await fetch(path, opts);
-    if (response.status === 202 || response.status === 204) return {};
-    const state = await response.json();
-    if (!response.ok) throw new Error(wifiErrors[state.error] || 'Ошибка платы: ' + response.status);
-    return state;
-  } finally {
-    clearTimeout(timeout);
-  }
+    const response = await fetch(httpsUrl(url),{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',
+      cache:'no-store',signal:controller.signal});
+    if (!response.ok || !response.url.startsWith('https:')) throw new Error();
+    if (Number(response.headers.get('content-length')) > limit) throw new Error();
+    const data = await response.blob();
+    if (!data.size || data.size > limit) throw new Error();
+    return data;
+  } catch {
+    throw new Error('Источник недоступен. Для загрузки нужны мобильный интернет и доступ к файлам с этой страницы.');
+  } finally { clearTimeout(timer); }
 }
-
-async function waitForWifi(path, run, timeout, done) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline && run === wifiRun) {
-    let state;
-    try { state = await wifiRequest(path); }
-    catch { /* The access point may briefly change channel. */ }
-    if (state && done(state)) return state;
-    await new Promise(resolve => setTimeout(resolve, 650));
-  }
-  if (run === wifiRun) throw new Error('Плата перестала отвечать. Проверь подключение к её сети.');
-}
-
-function renderNetworks(networks) {
-  wifi.choices.replaceChildren();
-  for (const network of networks) {
-    const row = document.createElement('label');
-    row.className = 'network';
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = 'wifiNetwork';
-    const text = document.createElement('span');
-    const name = document.createElement('strong');
-    const details = document.createElement('small');
-    name.textContent = network.name;
-    details.textContent = network.signal + ' дБм · ' + (network.secured ? 'Защищённая' : 'Открытая сеть');
-    text.append(name, details);
-    row.append(radio, text);
-    wifi.choices.append(row);
-    radio.onchange = () => {
-      selectedNetwork = network;
-      wifi.password.value = '';
-      wifiControls();
+function sendImage(image, metadata) {
+  return new Promise((resolve,reject) => {
+    const form = new FormData();
+    form.append('firmware', image, 'firmware.bin');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST','/api/ota');
+    xhr.timeout = 180000;
+    xhr.setRequestHeader('X-HairClip-Update',JSON.stringify(metadata));
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable) meter.value = Math.floor(99*event.loaded/event.total);
     };
-  }
+    xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new Error('Нет подтверждения установки. Версию можно проверить после подключения к заколке.'));
+    xhr.onload = () => {
+      let result;
+      try { result = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status === 200 && result?.restarting) return resolve();
+      const reasons = {invalid_signature:'Подпись прошивки не подтверждена.',old_build:'Уже установлена эта или более новая версия.',
+        checksum_mismatch:'Файл повреждён.',size_mismatch:'Передана только часть файла.'};
+      reject(new Error(reasons[result?.error] || 'Заколка отклонила обновление.'));
+    };
+    xhr.send(form);
+  });
 }
-
-async function scanWifi() {
-  const run = ++wifiRun;
-  wifiBusy = true;
-  selectedNetwork = undefined;
-  wifi.password.value = '';
-  wifi.choices.replaceChildren();
-  wifi.status.textContent = 'Поиск сетей 2,4 ГГц…';
-  wifiControls();
+action.onclick = async () => {
+  if (starting || !installed) return;
+  starting = true;
+  defaultSource.disabled = sourceField.disabled = action.disabled = true;
+  let restart = false;
   try {
-    await wifiRequest('/api/wifi/scan', {});
-    const result = await waitForWifi('/api/wifi/scan', run, 18000, state => !state.scanning);
-    if (run !== wifiRun) return;
-    renderNetworks(result.networks);
-    const connection = await wifiRequest('/api/wifi/status');
-    if (run !== wifiRun) return;
-    wifiConnected = connection.connected;
-    wifi.status.textContent = wifiConnected ? wifiConnectionMessage(connection)
-      : result.networks.length ? 'Выбери сеть.' : 'Доступные сети не найдены.';
+    if (!availableUpdate) {
+      const url = httpsUrl(sourceField.value.trim());
+      // Refresh the mutable pointer independently of immutable versioned images.
+      const manifest = new URL(url);
+      if (url === installed.defaultUrl) manifest.searchParams.set('check',Math.floor(Date.now()/60000));
+      otaNote.textContent = 'Проверка версии через интернет…';
+      const info = JSON.parse(await (await download(manifest.href,4096,20000)).text());
+      if (info.board !== installed.board || !Number.isSafeInteger(info.build) || info.build < 1)
+        throw new Error('Источник не подходит для этой заколки.');
+      if (info.build <= installed.build) {
+        otaNote.textContent = info.build === installed.build ? 'Установлена актуальная версия.' :
+          'На заколке установлена более новая сборка. На источнике доступна сборка ' + info.build + '.';
+      } else {
+        const {board,build,size,sha256,signature} = info;
+        if (!Number.isSafeInteger(size) || size < 1 || size > installed.maxSize ||
+            !/^[a-f0-9]{64}$/.test(sha256) || !/^[a-f0-9]{16,144}$/i.test(signature))
+          throw new Error('Некорректные данные сборки или отсутствует подпись.');
+        availableUpdate = {url:httpsUrl(info.url),meta:{board,build,size,sha256,signature}};
+        otaNote.textContent = 'Доступна сборка ' + build + ' · ' + (size/1048576).toFixed(2) + ' МиБ';
+        action.textContent = 'Установить сборку ' + build;
+      }
+      try { if (!new URL(url).search) localStorage.setItem(sourceKey,url); } catch {}
+      return;
+    }
+    if (!listsReady || !byId('pending').hidden) throw new Error('Перед установкой требуется загрузить ленты и сохранить изменения.');
+    otaNote.textContent = 'Загрузка на телефон…';
+    meter.hidden = false;
+    meter.removeAttribute('value');
+    const image = await download(availableUpdate.url,availableUpdate.meta.size,90000);
+    if (image.size !== availableUpdate.meta.size) throw new Error('Получена только часть прошивки.');
+    if (document.hidden || updatePage.hidden || !byId('pending').hidden)
+      throw new Error('Установка приостановлена. Страница обновления должна оставаться открытой.');
+    byId('studioControls').inert = true;
+    otaNote.textContent = 'Передача на заколку и проверка подписи…';
+    meter.value = 0;
+    await sendImage(image,availableUpdate.meta);
+    restart = true;
+    meter.value = 100;
+    action.textContent = 'Перезапуск';
+    otaNote.textContent = 'Прошивка проверена. Заколка перезапускается. Для входа в редактор — три нажатия кнопки питания.';
   } catch (error) {
-    if (run === wifiRun) wifi.status.textContent = error.message;
+    meter.hidden = true;
+    otaNote.textContent = error instanceof SyntaxError || error instanceof TypeError ? 'Некорректный адрес или формат обновления.' : error.message;
   } finally {
-    if (run === wifiRun) { wifiBusy = false; wifiControls(); }
-  }
-}
-
-wifi.scan.onclick = scanWifi;
-wifi.disconnect.onclick = async () => {
-  const run = ++wifiRun;
-  wifiBusy = true;
-  wifiControls();
-  try {
-    await wifiRequest('/api/wifi/disconnect', {});
-    if (run !== wifiRun) return;
-    wifiConnected = false;
-    wifi.status.textContent = 'Интернет выключен. Редактор по-прежнему доступен.';
-  } catch (error) {
-    if (run === wifiRun) wifi.status.textContent = error.message;
-  } finally {
-    if (run === wifiRun) { wifiBusy = false; wifiControls(); }
+    if (!restart) {
+      starting = defaultSource.disabled = sourceField.disabled = action.disabled = false;
+      byId('studioControls').inert = !listsReady;
+    }
   }
 };
-function wifiConnectionMessage(state) {
-  return 'Заколка подключена к ' + state.name + '. ' +
-    (state.internetSharing ? 'Раздача через HairClip включена.' : 'Раздача через HairClip недоступна.');
-}
-
-wifi.form.addEventListener('submit', async event => {
-  event.preventDefault();
-  if (wifi.connect.disabled || !wifi.form.reportValidity()) return;
-  const run = ++wifiRun;
-  const credentials = { id: selectedNetwork.id, password: wifi.password.value };
-  wifi.password.value = '';
-  wifiBusy = true;
-  wifiConnected = false;
-  wifi.status.textContent = 'Подключение к ' + selectedNetwork.name + '…';
-  wifiControls();
-  try {
-    await wifiRequest('/api/wifi/connect', credentials);
-    const state = await waitForWifi('/api/wifi/status', run, 28000, value => !value.connecting);
-    if (run !== wifiRun) return;
-    wifiConnected = state.connected;
-    if (!wifiConnected) throw new Error(wifiErrors[state.error] || wifiErrors.connection_failed);
-    wifi.status.textContent = wifiConnectionMessage(state);
-  } catch (error) {
-    if (run === wifiRun) wifi.status.textContent = error.message;
-  } finally {
-    if (run === wifiRun) { wifiBusy = false; wifiControls(); }
-  }
-});
-
-wifi.update.onclick = async () => {
-  const run = ++wifiRun;
-  wifiBusy = true;
-  wifi.ota.textContent = 'Проверка версии по HTTPS…';
-  wifiControls();
-  try {
-    await wifiRequest('/api/ota', {});
-    await waitForWifi('/api/ota', run, 220000, state => {
-      wifi.progress.hidden = state.phase !== 'downloading';
-      wifi.progress.value = state.progress;
-      const messages = {
-        checking: 'Проверка версии по HTTPS…',
-        downloading: 'Скачивание прошивки… ' + state.progress + '%',
-        installing: 'Проверка и установка прошивки…',
-        current: 'Уже установлена актуальная версия.',
-        restarting: 'Заколка перезапускается. Открой её сеть снова, чтобы проверить версию.',
-        failed: wifiErrors[state.error] || 'Обновление не завершилось: ' + state.error
-      };
-      wifi.ota.textContent = messages[state.phase] || '';
-      if (state.phase === 'restarting') wifiConnected = false;
-      return ['current', 'restarting', 'failed'].includes(state.phase);
-    });
-  } catch (error) {
-    if (run === wifiRun) wifi.ota.textContent = error.message;
-  } finally {
-    if (run === wifiRun) { wifi.progress.hidden = true; wifiBusy = false; wifiControls(); }
-  }
-};
-
 function routeEditor() {
-  const onWifi = location.hash === '#wifi';
-  const wasOnWifi = !wifi.page.hidden;
-  wifi.page.hidden = !onWifi;
-  byId('studioPage').hidden = onWifi;
-  for (const [id, active] of [['navWifi', onWifi], ['navStudio', !onWifi]]) {
+  if (starting && !meter.hidden) {
+    history.replaceState(null,'','#settings');
+    return;
+  }
+  const page = ({'#settings':'settings','#update':'settings','#wifi':'settings','#library':'library',
+    '#device':'device','#deviceTools':'device'})[location.hash] || 'studio';
+  if (viewer.open) viewer.close();
+  if (byId('resultDialog').open) byId('resultDialog').close();
+  stop();
+  document.body.dataset.page = page;
+  byId('studioPage').hidden = page === 'settings';
+  byId('settingsTools').hidden = updatePage.hidden = page !== 'settings';
+  byId('deviceTools').hidden = page !== 'device';
+  byId('studioControls').hidden = !['studio','library'].includes(page);
+  byId('libraryPanel').hidden = page !== 'library';
+  for (const [id, target] of [['navWifi','settings'],['navStudio','studio'],['navLibrary','library'],['navDevice','device']]) {
     const link = byId(id);
-    if (active) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
+    if (target === page) {
+      link.setAttribute('aria-current','page');
+      byId('pageTitle').textContent = link.textContent;
+    } else link.removeAttribute('aria-current');
   }
-  if (onWifi && !wasOnWifi) {
-    stop();
-    scanWifi();
-  } else if (!onWifi && wasOnWifi) {
-    wifiRun++;
-    wifi.password.value = '';
+  if (page === 'settings' && !starting) readUpdateStatus();
+  if (page === 'studio') render();
+  else {
+    if (stopSavedPreview) { stopSavedPreview(); stopSavedPreview = null; }
+    stage.replaceChildren();
+    if (page === 'library') filterLibrary();
+    if (page === 'device') updateStorage();
   }
+  window.scrollTo(0,0);
+  refreshButtonDiagnostics();
 }
 window.addEventListener('hashchange', routeEditor);
 routeEditor();

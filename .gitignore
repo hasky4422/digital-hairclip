@@ -1,3 +1,6 @@
+# Device logs and development measurements stay local.
+/measurements/
+
 # Local images and media for the editor.
 /web/media/
 *.[aA][vV][iI][fF]
