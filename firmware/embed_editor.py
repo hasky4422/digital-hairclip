@@ -18,6 +18,12 @@ build = Path(env.subst("$PROJECT_DIR")) / ".pio" / "generated"
 build.mkdir(parents=True, exist_ok=True)
 header = build / "embedded_editor.h"
 html = editor.read_text(encoding="utf-8-sig")
+# Inline the editor modules to avoid extra Wi-Fi round trips on the ESP32.
+for script in ("media-editor.js", "settings.js", "feeds.js"):
+    marker = f'<script src="{script}"></script>'
+    if html.count(marker) != 1:
+        raise ValueError(f"Missing editor module {script}")
+    html = html.replace(marker, "<script>\n" + (editor.parent / script).read_text(encoding="utf-8") + "</script>")
 delimiter = "HairClipEditor"
 if f'){delimiter}"' in html:
     raise ValueError("The editor contains the embedded string delimiter.")

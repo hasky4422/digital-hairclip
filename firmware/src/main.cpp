@@ -901,8 +901,8 @@ bool validStatus(JsonVariantConst source) {
     return true;
 }
 
-bool save(const DynamicJsonDocument& state, const char* path) {
-    if (!filesystem) return false;
+bool save(const JsonDocument& state, const char* path) {
+    if (!filesystem || state.overflowed()) return false;
     File file = LittleFS.open("/write.tmp", "w");
     if (!file) return false;
     const size_t expected = measureJson(state);
@@ -926,7 +926,7 @@ size_t mediaBudget() {
     return total > used + CatalogReserve ? std::min<size_t>(MaxStreamBytes, total - used - CatalogReserve) : 0;
 }
 
-bool readState(DynamicJsonDocument& state, const char* path) {
+bool readState(JsonDocument& state, const char* path) {
     if (!filesystem) return false;
     File file = LittleFS.open(path, "r");
     return file && !deserializeJson(state, file);
@@ -1393,8 +1393,10 @@ void reply(int code, const JsonDocument& doc) {
     server.send(code, "application/json; charset=utf-8", body);
 }
 
+void feedState(JsonDocument& response);
+
 void state(int code = 200) {
-    StaticJsonDocument<1536> response;
+    StaticJsonDocument<2048> response;
     response["clipId"] = network;
     response["remainingMs"] = radio && !due(radioEnd) ? radioEnd - millis() : 0;
     response["displayKey"] = confirmed["studio"]["libraryKey"] | "";
@@ -1405,6 +1407,7 @@ void state(int code = 200) {
     response["displayMedia"] = confirmed["media"] | "";
     response["statusText"] = confirmed["statusText"];
     response["mode"] = moods ? "moods" : "normal";
+    feedState(response);
     response["side"] = rightSide ? "right" : "left";
     response["brightness"] = brightness;
     response["developerMode"] = developerMode;
@@ -1543,6 +1546,17 @@ int laneIndex(JsonArrayConst list, JsonVariantConst card) {
     return -1;
 }
 
+#include "feeds.inc"
+
+void feedState(JsonDocument& response) {
+    response["build"] = HAIRCLIP_BUILD;
+    if (!book) return;
+    response["feedRevision"] = (*book)["revision"];
+    response["activeFeed"] = (*book)["active"];
+    if ((*book)["active"].as<unsigned>() > 1) response["mode"] = "custom";
+    response["displayKey"] = visibleKey;
+}
+
 void deviceCards() {
     if (!editor()) return;
     if (!filesystem) return error(503, "storage_unavailable");
@@ -1567,7 +1581,12 @@ void deviceCards() {
     };
     add("active", confirmed.as<JsonVariantConst>(), false);
     DynamicJsonDocument saved(DocumentBytes);
-    for (const auto& slot : CardSlots) {
+    if (book) {
+        for (auto feed : (*book)["feeds"].as<JsonArrayConst>()) {
+            auto pin = definition(definitions->as<JsonArrayConst>(),feed["pin"]);
+            if (!pin.isNull() && doc.memoryUsage()<2048) add(feed["name"],pin,false);
+        }
+    } else for (const auto& slot : CardSlots) {
         if (LittleFS.exists(slot.path) && readState(saved, slot.path) && saved.is<JsonObject>()) {
             add(slot.name, saved.as<JsonVariantConst>(), true);
             DynamicJsonDocument lane(DocumentBytes);
@@ -1623,10 +1642,12 @@ bool referencedMedia(std::vector<String>& retained) {
         if (*pin) retained.push_back(String("/media/pin-") + pin + ".");
     };
     keep(confirmed.as<JsonVariantConst>());
-    DynamicJsonDocument doc(DocumentBytes);
+    FeedDoc doc(LibraryBytes);
     const char* saved[] = {"/confirmed.json", "/current-moods.json", "/pin-normal.json",
         "/pin-moods.json", "/statuses.json", "/moods.json", "/library.json"};
     for (const char* path : saved) {
+        // The pre-migration files are snapshots. Only live definitions own media now.
+        if (book && strcmp(path,"/library.json")) continue;
         if (!LittleFS.exists(path)) continue;
         if (!readState(doc, path)) return false;
         if (doc.is<JsonArray>()) {
@@ -1658,6 +1679,7 @@ void loadStart();
 
 void deleteDeviceCard() {
     if (!editor()) return;
+    if (book) return error(409,"use_feeds");
     if (!filesystem) return error(503, "storage_unavailable");
     if (maintenance::busy()) return error(409, "update_in_progress");
     if (server.header("Content-Type") != "application/json") return error(415, "json_required");
@@ -1694,7 +1716,9 @@ void deleteDeviceMedia() {
     // Read all persisted references before changing any of them.
     std::vector<String> retained;
     if (!referencedMedia(retained)) return error(500, "catalog_unreadable");
-    DynamicJsonDocument doc(DocumentBytes);
+    if (book) for (auto row : definitions->as<JsonArrayConst>())
+        if (matches(row) && feedUses(row["libraryKey"] | "")) return error(409,"media_in_use");
+    FeedDoc doc(LibraryBytes);
     for (const char* catalog : {catalogPath(false), catalogPath(true), "/library.json"}) {
         if (!LittleFS.exists(catalog)) continue;
         if (!readState(doc, catalog) || !doc.is<JsonArray>()) return error(500, "catalog_unreadable");
@@ -1702,6 +1726,7 @@ void deleteDeviceMedia() {
         const size_t count = cards.size();
         for (size_t i = count; i > 0; --i) if (matches(cards[i - 1])) cards.remove(i - 1);
         if (cards.size() != count && !save(doc, catalog)) return error(507, "storage_write_failed");
+        if (book && !strcmp(catalog,"/library.json")) definitions->set(doc.as<JsonVariantConst>());
     }
     for (const auto& slot : CardSlots) {
         if (LittleFS.exists(slot.path) && readState(doc, slot.path) && matches(doc.as<JsonVariantConst>()) &&
@@ -1726,6 +1751,7 @@ void deleteDeviceMedia() {
 
 void saveStatus() {
     if (!editor()) return;
+    if (book) return error(409,"use_feeds");
     String body = server.arg("plain");
     if (body.length() > 12500) return error(413, "payload_too_large");
     DynamicJsonDocument update(DocumentBytes);
@@ -1849,7 +1875,7 @@ void previewMedia() {
 void libraryApi() {
     if (!editor()) return;
     if (!filesystem) return error(503,"storage_unavailable");
-    DynamicJsonDocument library(DocumentBytes);
+    FeedDoc library(LibraryBytes);
     if (!readState(library,"/library.json") || !library.is<JsonArray>())
         return error(503,"library_unavailable");
     if (server.method() == HTTP_GET) {
@@ -1874,6 +1900,7 @@ void libraryApi() {
     String oldMedia = index < entries.size() ? mediaPath(entries[index]["media"].as<const char*>()) : "";
     if (server.method() == HTTP_DELETE) {
         if (index == entries.size()) return error(404,"not_found");
+        if (feedUses(key)) return error(409,"card_in_use");
         entries.remove(index);
     } else {
         auto card = input["card"].as<JsonObject>();
@@ -1891,11 +1918,17 @@ void libraryApi() {
                     return reply(200, library);
                 }
             }
-            if (entries.size() >= 32) return error(400,"library_full");
-            entries.add(card);
+            if (!entries.add(card)) return error(507,"library_full");
         } else entries[index].set(card);
     }
-    if (library.overflowed() || !save(library,"/library.json")) return error(507,"storage_write_failed");
+    // Reserve enough room for the revision returned with each row on GET.
+    if (library.overflowed() || library.memoryUsage()+library.size()*64 > LibraryBytes)
+        return error(507,"library_full");
+    if (!save(library,"/library.json")) return error(507,"storage_write_failed");
+    if (book) {
+        definitions->set(library.as<JsonVariantConst>());
+        if (visibleKey == key) showFeedCard(key.c_str());
+    }
     std::vector<String> retained;
     if (referencedMedia(retained)) {
         releaseLibraryFiles(retained);
@@ -1931,6 +1964,8 @@ void fileNamesApi() {
 }
 
 void configureRoutes() {
+    server.on("/api/feeds",HTTP_GET,feedsApi);
+    server.on("/api/feeds",HTTP_PUT,feedsApi);
     server.on("/api/names", HTTP_GET, fileNamesApi);
     server.on("/api/names", HTTP_PUT, fileNamesApi);
     server.on("/mpeg-preview.js", HTTP_GET, [] {
@@ -2064,6 +2099,8 @@ void configureRoutes() {
         if (!editor()) return;
         if (maintenance::busy()) return error(409, "update_in_progress");
         server.send(204);
+        // Let the station receive the acknowledgement before tearing down the AP.
+        delay(150);
         stopRadio();
     });
     server.on("/api/session/activity", HTTP_POST, [] {
@@ -2073,6 +2110,15 @@ void configureRoutes() {
     });
     server.on("/api/statuses", HTTP_GET, [] {
         if (!editor()) return;
+        if (book) {
+            FeedDoc result(LibraryBytes);
+            auto cards = result.to<JsonArray>();
+            auto lane = (*book)["feeds"][server.arg("mode") == "moods" ? 1 : 0];
+            for (auto key : lane["keys"].as<JsonArrayConst>())
+                cards.add(definition(definitions->as<JsonArrayConst>(),key));
+            if (result.overflowed()) return error(503,"catalog_unreadable");
+            return reply(200,result);
+        }
         DynamicJsonDocument catalog(DocumentBytes);
         const char* path = catalogPath(server.arg("mode") == "moods");
         if (!filesystem) return error(503, "storage_unavailable");
@@ -2083,10 +2129,11 @@ void configureRoutes() {
     });
     server.on("/api/statuses", HTTP_PUT, [] {
         if (!editor()) return;
+        if (book) return error(409,"use_feeds");
         String body = server.arg("plain");
         DynamicJsonDocument catalog(DocumentBytes);
         if (body.length() > 12500 || deserializeJson(catalog, body) ||
-            !catalog.is<JsonArray>() || catalog.size() > 12) return error(400, "invalid_catalog");
+            !catalog.is<JsonArray>()) return error(400, "invalid_catalog");
         for (auto entry : catalog.as<JsonArrayConst>()) {
             if (!validStatus(entry)) return error(400, "invalid_status");
         }
@@ -2550,7 +2597,7 @@ void benchmarkRam(size_t size) {
 
 // USB maintenance only. Remove a specific redundant row, never media files.
 bool removeDuplicate(const String& key) {
-    if (key.isEmpty() || radio || batteryLogging || maintenance::busy()) return false;
+    if (key.isEmpty() || radio || batteryLogging || maintenance::busy() || feedUses(key)) return false;
     DynamicJsonDocument library(DocumentBytes), doc(DocumentBytes);
     if (!readState(library, "/library.json")) return false;
     for (const char* path : {catalogPath(false), catalogPath(true)}) {
@@ -2569,7 +2616,8 @@ bool removeDuplicate(const String& key) {
             doc.remove("libraryKey");
             if (doc.as<JsonObjectConst>() != JsonObjectConst(row)) continue;
             rows.remove(i);
-            return save(library, "/library.json");
+            if (!save(library, "/library.json")) return false;
+            return !book || definitions->set(library.as<JsonVariantConst>());
         }
         break;
     }
@@ -2581,6 +2629,7 @@ void reportSlots() {
     Serial.print("ACTIVE ");
     serializeJson(confirmed, Serial);
     Serial.println();
+    if (book) return reportFeeds();
     for (const auto& slot : CardSlots) {
         if (!readState(doc, slot.path)) continue;
         const int index = readState(catalog, catalogPath(slot.moodMode))
@@ -2604,7 +2653,7 @@ void provision() {
             Serial.printf("Wi-Fi password: %s\n", wifiPassword.c_str());
         } else if (line == "INFO") {
             Serial.printf("Network: %s, Wi-Fi: %s, mode: %s, side: %s, CPU: %lu MHz, build: %u\n",
-                network.c_str(), radio ? "on" : "off", moods ? "moods" : "normal",
+                network.c_str(), radio ? "on" : "off", book && (*book)["active"].as<unsigned>() > 1 ? "custom" : moods ? "moods" : "normal",
                 rightSide ? "right" : "left", static_cast<unsigned long>(getCpuFrequencyMhz()), unsigned(HAIRCLIP_BUILD));
         } else if (line.startsWith("VIDRAM ")) {
             benchmarkRam(line.substring(7).toInt());
@@ -2777,9 +2826,11 @@ void provision() {
             reportSlots();
         } else if (line.startsWith("LIBDEDUP ")) {
             Serial.println(removeDuplicate(line.substring(9)) ? "LIBDEDUP removed" : "LIBDEDUP unchanged");
+        } else if (line == "FEEDS") {
+            reportFeeds();
         } else if (line == "INVENTORY") {
             Serial.printf("USB=%d\n", externalPower);
-            DynamicJsonDocument catalog(DocumentBytes);
+            FeedDoc catalog(LibraryBytes);
             for (const char* path : {catalogPath(false), catalogPath(true), "/library.json"}) {
                 Serial.print(path);
                 Serial.print(' ');
@@ -2816,6 +2867,7 @@ void provision() {
 }
 
 void loadStart() {
+    if (book) return showFeedCard();
     DynamicJsonDocument catalog(DocumentBytes), initial(DocumentBytes);
     const bool hasLane = readState(catalog, catalogPath(moods)) && catalog.is<JsonArray>();
     const auto list = catalog.as<JsonArrayConst>();
@@ -2832,6 +2884,7 @@ void loadStart() {
 }
 
 void nextItem() {
+    if (book) return stepFeed();
     DynamicJsonDocument catalog(DocumentBytes);
     if (!readState(catalog, catalogPath(moods)) || !catalog.size()) {
         wakeScreen();
@@ -3085,6 +3138,7 @@ void setup() {
         filesystem = LittleFS.begin(false);
     }
     if (!filesystem) Serial.println("LittleFS unavailable. Stored data left intact.");
+    if (!initFeeds()) Serial.println("Feed index unavailable, using previous lists");
     configureRoutes();
     if (firstBoot && filesystem) esp_ota_mark_app_valid_cancel_rollback();
     loadStart();
@@ -3206,6 +3260,7 @@ static void idleDisplay(bool gesture) {
     const uint32_t now = millis();
     // Briefly sample USB after startup, then poll sparsely while on battery.
     int32_t waitMs = 15000;
+    if (feedTimer) waitMs = std::min(waitMs, static_cast<int32_t>(feedDeadline - now));
     if (batteryVisible) waitMs = std::min(waitMs, static_cast<int32_t>(batteryUntil - now));
     else if (paintPending) waitMs = std::min(waitMs, static_cast<int32_t>(nextDraw - now));
     if (batteryLogging) waitMs = std::min(waitMs, static_cast<int32_t>(nextBatterySample - now));
@@ -3271,15 +3326,20 @@ void loop() {
     }
     if (maintenance::busy()) selectAction = 0;
     if (selectAction == 1) nextItem();
-    if (selectAction == 3) {
+    if (selectAction == 3 && book) {
+        if (!physicalFeedAction(false)) Serial.println("Feed change failed");
+    } else if (selectAction == 3) {
         moods = !moods;
         settings.putBool("moods", moods);
         loadStart();
     }
     if (selectAction == 4) {
-        Serial.println(save(confirmed, pinPath()) ? "Startup item saved" : "Startup item not saved");
+        Serial.println((book ? physicalFeedAction(true) : save(confirmed, pinPath())) ? "Startup item saved" : "Startup item not saved");
         wakeScreen();
     }
+
+    if (feedTimer && !maintenance::busy() && !wifiDetailsVisible && !batteryVisible &&
+        !selectAction && !selectButton.taps && selectButton.stable && due(feedDeadline)) stepFeed();
 
     if (maintenance::rebootReady() && digitalRead(BootButton) == HIGH) ESP.restart();
     if (radio && maintenance::busy()) radioEnd = millis() + EditMs;

@@ -47,7 +47,7 @@ def main():
         if entries.get(b"spiffs") != (1, 0x82, 0xc90000, 0x360000):
             parser.error("Only build-24-compatible legacy layouts can be migrated.")
     web = Path(__file__).resolve().parents[1] / "web"
-    html = (web / "index.html").read_text(encoding="utf-8-sig")
+    html = (web / "media-editor.js").read_text(encoding="utf-8-sig")
     pins = json.loads(re.search(r"const pinterestTemplates = (\[.*?\n\]);", html, re.S)[1])
     legacy = flash[0xc90000:0xff0000]
     context = UserContext(buffer=bytearray(legacy + b"\xff" * (0xbe0000 - len(legacy))))

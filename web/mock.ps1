@@ -2,13 +2,13 @@ param([int]$Port = 8765)
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:${Port}/")
 $html = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'index.html'))
-$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; storage = @{uploadBytes=5000000} }
+$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=55;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
 $lastAction = [datetime]::UtcNow
 $lists = @{ normal = @(); moods = @() }
 $library = [ordered]@{}
 $names = @{}
 $deviceFiles = @{}
-$pins = [regex]::Match([Text.Encoding]::UTF8.GetString($html), '(?s)const pinterestTemplates = (\[.*?\n\]);').Groups[1].Value | ConvertFrom-Json
+$pins = [regex]::Match((Get-Content -Raw (Join-Path $PSScriptRoot 'media-editor.js')), '(?s)const pinterestTemplates = (\[.*?\n\]);').Groups[1].Value | ConvertFrom-Json
 foreach ($pin in $pins) {
     $key = $pin.source.TrimEnd('/').Split('/')[-1]
     $library[$key] = @{libraryKey=$key; revision='initial'; statusText=''; studio=@{kind=$pin.kind;name=$pin.name;pin=$key}}
@@ -17,6 +17,11 @@ foreach ($entry in (Get-Content -Raw (Join-Path $PSScriptRoot '../firmware/libra
     $entry.revision = 'initial'
     $library[$entry.libraryKey] = $entry
 }
+$book = @{revision=1;active=0;feeds=@(
+    @{name='Основная';keys=@('mood-2','mood-3');seconds=0;interval=60;pin='mood-2'}
+    @{name='Настроения';keys=@('mood-0','mood-1');seconds=0;interval=60;pin=$null}
+)}
+$state.displayKey='mood-2'
 $listener.Start()
 Write-Host "http://localhost:${Port}/"
 try {
@@ -31,6 +36,30 @@ try {
                 'GET /' {
                     $response.ContentType = 'text/html; charset=utf-8'
                     $body = $html
+                }
+                { $_ -in 'GET /feeds.js','GET /media-editor.js','GET /settings.js' } {
+                    $response.ContentType = 'application/javascript; charset=utf-8'
+                    $body = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $request.Url.AbsolutePath.TrimStart('/')))
+                }
+                { $_ -in 'GET /api/feeds','PUT /api/feeds' } {
+                    if ($request.HttpMethod -eq 'PUT') {
+                        $reader = [IO.StreamReader]::new($request.InputStream, [Text.Encoding]::UTF8)
+                        try { $data = $reader.ReadToEnd() | ConvertFrom-Json -AsHashtable }
+                        finally { $reader.Dispose() }
+                        if ($data.revision -ne $book.revision) { $response.StatusCode=409 }
+                        else {
+                            $book=@{revision=($book.revision+1);active=$data.active;feeds=$data.feeds}
+                            $lane=$book.feeds[$book.active]
+                            $state.feedRevision=$book.revision
+                            if ($data.show) { $state.displayKey=$data.show }
+                            elseif ($data.restart -or $book.active -ne $state.activeFeed -or $state.displayKey -notin $lane['keys']) {
+                                $state.displayKey=$lane.pin ?? $lane['keys'][0]
+                            }
+                            $state.activeFeed=$book.active
+                            $lastAction=[datetime]::UtcNow
+                        }
+                    }
+                    $body=[Text.Encoding]::UTF8.GetBytes(($book | ConvertTo-Json -Depth 8 -Compress))
                 }
                 'GET /mpeg-encoder.js' {
                     $response.ContentType = 'application/javascript; charset=utf-8'
@@ -77,7 +106,7 @@ try {
                     $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
                 }
                 'GET /api/ota' {
-                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":54,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
+                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":55,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
                 }
                 'POST /api/ota' {
                     $request.InputStream.CopyTo([IO.Stream]::Null)
@@ -115,6 +144,10 @@ try {
                     $state.displayName = $data.studio.name
                     $state.displayPreset = $data.preset
                     $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
+                }
+                'POST /api/session/end' {
+                    $response.StatusCode = 204
+                    $body = [byte[]]@()
                 }
                 'POST /api/session/activity' {
                     $lastAction = [datetime]::UtcNow

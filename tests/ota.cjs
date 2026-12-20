@@ -55,7 +55,8 @@ async function check(browser) {
       posts.push({metadata:request.headers()['x-hairclip-update'],body:request.postDataBuffer()});
       return reply({restarting:true});
     }
-    if (u.pathname==='/api/state') return reply({clipId:'test',side:'left',remainingMs:290000});
+    if (u.pathname==='/api/state') return reply({clipId:'test',feedRevision:1,side:'left',remainingMs:290000});
+    if (u.pathname==='/api/feeds') return reply({revision:1,active:0,feeds:[{keys:[],name:'Основная'},{keys:[],name:'Настроения'}]});
     if (u.pathname==='/api/statuses'||u.pathname==='/api/library') return reply([]);
     if (u.pathname==='/api/device-cards') return reply({cards:[],files:[]});
     if (u.pathname.startsWith('/api/')) return reply({});

@@ -1,0 +1,905 @@
+const palette = [
+  ['Лаванда', '#ded2fa'], ['Мята', '#ceefd9'], ['Персик', '#ffdcc6'],
+  ['Розовый', '#f9cde0'], ['Голубой', '#cce5fa'], ['Кремовый', '#fff0c9']
+];
+function makeCard(text, color = 0) {
+  return { kind: 'text', text, color, second: 4, background: 'solid', duration: 4 };
+}
+const colorValue = value => typeof value === 'number' ? palette[value][1] : value;
+function textColor(first, second) {
+  const luminance = hex => {
+    const rgb = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255);
+    const [r, g, b] = rgb.map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  const edges = [luminance(first), luminance(second)];
+  const black = (Math.min(...edges) + .05) / .05;
+  const white = 1.05 / (Math.max(...edges) + .05);
+  return { ink: black >= white ? '#000' : '#fff', outline: Math.max(black, white) < 4.5 };
+}
+const loops = {
+  sleepy: 'Сонный кот', tea: 'Пар над чашкой'
+};
+
+function loopCanvas(loop, phase) {
+  const canvas = sceneCanvas(loop);
+  const ctx = canvas.getContext('2d');
+  const rect = (color, x, y, w = 1, h = 1) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  if (loop === 'sleepy') {
+    for (let dot = 0; dot <= phase; dot++) rect('#ffe1a2', 19 + dot * 2, 8 - dot * 2);
+  } else if (loop === 'clouds') {
+    rect('#ffd2d2', 7 + phase * 2, 3, 10);
+    rect('#fbe0d3', 11 + phase * 2, 2, 4);
+  } else {
+    rect('#67445c', 0, 0, 32, 16);
+    rect('#a96f76', 0, 12, 32, 4);
+    rect('#f9b19b', 10, 8, 11, 5);
+    rect('#e4917f', 21, 9, 3, 3);
+    rect('#fff0cb', 9, 13, 14);
+    rect('#ffe0d3', 14 + phase % 2, 5 - phase, 3);
+    rect('#ffe0d3', 16 - phase % 2, 6 - phase, 2);
+  }
+  return canvas;
+}
+
+function loopPreview(loop) {
+  const element = document.createElement('div');
+  element.className = 'pixelLoop';
+  element.setAttribute('role', 'img');
+  element.setAttribute('aria-label', loops[loop]);
+  for (let phase = 0; phase < 4; phase++) {
+    const frame = loopCanvas(loop, phase);
+    frame.setAttribute('aria-hidden', 'true');
+    element.append(frame);
+  }
+  return element;
+}
+
+function sceneCanvas(loop) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 16;
+  const ctx = canvas.getContext('2d');
+  const rect = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  if (loop === 'sleepy') {
+    rect('#2a224b', 0, 0, 32, 16);
+    rect('#4b3774', 0, 12, 32, 4);
+    rect('#ffe1a2', 23, 2, 4, 5);
+    rect('#2a224b', 25, 1, 3, 4);
+    for (const [x, y] of [[4,3],[10,2],[16,4],[28,6],[2,8]]) rect('#c5a9ec', x, y, 1, 1);
+    rect('#e0b9ec', 9, 8, 10, 5);
+    rect('#e0b9ec', 9, 6, 2, 3);
+    rect('#e0b9ec', 17, 6, 2, 3);
+    rect('#e0b9ec', 18, 11, 5, 1);
+    rect('#4b3774', 11, 10, 2, 1);
+    rect('#4b3774', 15, 10, 2, 1);
+  } else if (loop === 'clouds') {
+    ['#544271','#825687','#be7197','#e897aa','#ffc5ae'].forEach((color, i) => rect(color, 0, i * 3, 32, 3));
+    rect('#ffe8b5', 20, 5, 6, 6);
+    rect('#f7b4c4', 2, 5, 9, 1);
+    rect('#f7b4c4', 6, 7, 9, 1);
+    [[0,11,4],[5,9,4],[10,12,5],[16,10,4],[24,12,3],[28,9,4]].forEach(([x,y,w]) => {
+      rect('#453557', x, y, w, 16 - y);
+      rect('#ffd199', x + 1, y + 2, 1, 1);
+    });
+  }
+  return canvas;
+}
+
+let stopSavedPreview;
+function playSavedPreview(id, stage, localFile) {
+  const image = document.createElement('img');
+  image.alt = 'Предпросмотр сохранённой анимации';
+  stage.replaceChildren(image);
+  const controller = new AbortController();
+  let url, timer;
+  stopSavedPreview = () => {
+    controller.abort();
+    clearTimeout(timer);
+    image.onload = null;
+    if (url) URL.revokeObjectURL(url);
+  };
+  (async () => {
+    let file = localFile;
+    if (!file) {
+      const response = await fetch('/api/media/file?id=' + encodeURIComponent(id), { signal: controller.signal });
+      if (!response.ok) throw new Error();
+      file = await response.blob();
+    }
+    const prefix = new DataView(await file.slice(0, 4).arrayBuffer());
+    if (prefix.getUint32(0) === 0x44484231) {
+      const parts = ['DHC1'];
+      for (let at = 4; at < file.size;) {
+        const header = new DataView(await file.slice(at, at + 8).arrayBuffer());
+        const packed = header.getUint32(0, true), raw = header.getUint32(4, true);
+        const length = packed || raw;
+        if (!raw || raw > 65536 || length > raw || at + 8 + length > file.size) throw new Error();
+        const block = file.slice(at + 8, at + 8 + length);
+        const decoded = packed ? await new Response(block.stream().pipeThrough(new DecompressionStream('deflate'))).blob() : block;
+        if (decoded.size !== raw) throw new Error();
+        parts.push(decoded);
+        at += 8 + length;
+      }
+      file = new Blob(parts);
+    }
+    const bytes = new DataView(await file.arrayBuffer());
+    if (bytes.getUint32(0) !== 0x44484331) throw new Error();
+    let offset = 4, deadline = performance.now();
+    function nextFrame() {
+      if (controller.signal.aborted) return;
+      if (url) URL.revokeObjectURL(url);
+      const length = bytes.getUint16(offset, true), delay = bytes.getUint16(offset + 2, true);
+      const start = offset + 4;
+      if (!length || start + length > bytes.byteLength) return;
+      url = URL.createObjectURL(file.slice(start, start + length, 'image/jpeg'));
+      offset = start + length === bytes.byteLength ? 4 : start + length;
+      image.onload = () => {
+        if (length + 8 === bytes.byteLength) return;
+        const now = performance.now();
+        deadline = Math.max(deadline,now-delay) + delay;
+        timer = setTimeout(nextFrame,Math.max(0,deadline-now));
+      };
+      image.src = url;
+    }
+    if (!controller.signal.aborted) nextFrame();
+  })().catch(() => {
+    if (!controller.signal.aborted) stage.textContent = 'Не удалось открыть анимацию';
+  });
+}
+
+function playPresetPreview(card, stage, localFile) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'presetMovie';
+  canvas.setAttribute('aria-label', card.name || 'Анимация');
+  const controller = new AbortController();
+  let timer, paused = false, decoder;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.textContent = 'Пауза';
+  Object.assign(toggle.style, {position:'absolute', right:'4px', bottom:'4px', zIndex:1});
+  stage.replaceChildren(canvas, toggle);
+  function frame() {
+    if (controller.signal.aborted || paused || !decoder) return;
+    if (!decoder.decode()) {
+      decoder.seek(0);
+      if (!decoder.decode()) return;
+    }
+    timer = setTimeout(frame, 1000 / decoder.frameRate);
+  }
+  toggle.onclick = () => {
+    paused = !paused;
+    toggle.textContent = paused ? 'Продолжить' : 'Пауза';
+    clearTimeout(timer);
+    if (!paused) frame();
+  };
+  stopSavedPreview = () => { controller.abort(); clearTimeout(timer); decoder = null; };
+  (async () => {
+    const packed = localFile || (card.mediaType === 'mpeg1' && card.savedMedia);
+    let response = localFile;
+    if (!response) {
+      const path = packed ? '/api/media/file?id=' + encodeURIComponent(card.savedMedia) : card.pinMedia.replace(/\.(mp4|gif)$/i, '.m1v');
+      response = await fetch(path, {signal:controller.signal});
+      if (!response.ok) throw new Error();
+    }
+    let bytes = new Uint8Array(await response.arrayBuffer());
+    if (packed) {
+      const header = new DataView(bytes.buffer);
+      if (header.getUint32(0) !== 0x44484d31) throw new Error();
+      bytes = bytes.subarray(8 + header.getUint32(4, true));
+    }
+    if (controller.signal.aborted) return;
+    decoder = new JSMpeg.Decoder.MPEG1Video({videoBufferSize:bytes.length, decodeFirstFrame:false});
+    decoder.connect(new JSMpeg.Renderer.Canvas2D({canvas}));
+    decoder.write(0, bytes);
+    if (!decoder.hasSequenceHeader) throw new Error();
+    frame();
+  })().catch(() => { if (!controller.signal.aborted) stage.textContent = 'Не удалось открыть клип.'; });
+}
+
+function paint(card, stage) {
+  if (stopSavedPreview) { stopSavedPreview(); stopSavedPreview = null; }
+  const firstColor = colorValue(card.color);
+  const secondColor = colorValue(card.second);
+  stage.style.background = card.background === 'gradient'
+    ? 'linear-gradient(135deg,' + firstColor + ',' + secondColor + ')' : firstColor;
+  const contrast = textColor(firstColor, card.background === 'gradient' ? secondColor : firstColor);
+  stage.style.color = card.ink || contrast.ink;
+  stage.style.textShadow = card.kind === 'text' && !card.ink && contrast.outline
+    ? (contrast.ink === '#000' ? '#fff' : '#000') + ' 0 0 3px' : '';
+  stage.textContent = card.text || 'Пустая карточка';
+  if (card.kind === 'text') {
+    const text = document.createElement('span');
+    text.className = 'stageText';
+    text.textContent = card.text || 'Пустая карточка';
+    text.dataset.motion = card.motion || 'right';
+    text.style.setProperty('--text-size', (card.size || 52) + 'px');
+    text.style.setProperty('--period', (card.speed || 16) + 's');
+    if (['left','right'].includes(text.dataset.motion)) text.style.animationDelay = -(card.speed || 16)/2 + 's';
+    stage.replaceChildren(text);
+    return;
+  }
+  stage.style.background = '#29203c';
+  stage.style.color = '#fff0e8';
+  if (card.file && card.mediaType === 'mpeg1') return playPresetPreview(card,stage,card.file);
+  if (card.kind === 'animation' && card.pinMedia && !card.url && /\.(mp4|gif)$/i.test(card.pinMedia) && location.protocol !== 'file:') {
+    playPresetPreview(card, stage);
+    return;
+  }
+  if (card.kind === 'animation' && card.savedMedia && !card.url && !card.pinMedia && !card.mediaData && !card.loop) {
+    if (card.mediaType === 'mpeg1') playPresetPreview(card, stage);
+    else playSavedPreview(card.savedMedia, stage);
+    return;
+  }
+  if (card.url || card.pinMedia || card.mediaData || card.savedMedia || card.legacy?.jpeg) {
+    const element = document.createElement(card.video ? 'video' : 'img');
+    if (card.video) {
+      element.playsInline = element.muted = element.loop = element.autoplay = true;
+      element.controls = true;
+      if (card.poster) element.poster = card.poster;
+    } else element.alt = card.name;
+    element.addEventListener('error', () => {
+      if (stage.contains(element)) stage.textContent = 'Не удалось открыть файл';
+    });
+    element.src = card.url || card.pinMedia || card.mediaData ||
+      (card.legacy?.jpeg ? 'data:image/jpeg;base64,' + card.legacy.jpeg : '') ||
+      '/api/media/preview?id=' + encodeURIComponent(card.savedMedia);
+    stage.replaceChildren(element);
+  } else if (card.loop) {
+    stage.replaceChildren(loopPreview(card.loop));
+  } else stage.textContent = 'Файл не выбран';
+}
+let previewRun = 0;
+async function paintEncoded(file, target, run) {
+  const format = await file.slice(0,4).text();
+  if (run !== previewRun) return;
+  if (format === 'DHM1') return playPresetPreview({},target,file);
+  if (format === 'DHC1' || format === 'DHB1') return playSavedPreview('',target,file);
+  if (format !== 'DHR1' && format !== 'DHZ1') throw new Error('Формат предпросмотра недоступен.');
+  let pixels;
+  if (format === 'DHZ1') {
+    const length = new DataView(await file.slice(4,8).arrayBuffer()).getUint32(0,true);
+    pixels = await new Response(file.slice(8,8+length).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+  } else pixels = await file.slice(4,4+320*170*2).arrayBuffer();
+  if (run !== previewRun) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 320; canvas.height = 170;
+  const ctx = canvas.getContext('2d'), rgba = ctx.createImageData(320,170);
+  const words = new DataView(pixels);
+  for (let i=0;i<320*170;i++) {
+    const rgb = words.getUint16(i*2,true);
+    rgba.data[i*4] = (rgb>>11)*255/31;
+    rgba.data[i*4+1] = ((rgb>>5)&63)*255/63;
+    rgba.data[i*4+2] = (rgb&31)*255/31;
+    rgba.data[i*4+3] = 255;
+  }
+  ctx.putImageData(rgba,0,0);
+  target.replaceChildren(canvas);
+}
+const pinterestTemplates = [
+  {
+    "source": "https://ru.pinterest.com/pin/769411917642711333/",
+    "kind": "image",
+    "video": false,
+    "pinMedia": "media/pin-769411917642711333.jpg",
+    "name": "Розовый бант"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/1000713979717528664/",
+    "kind": "image",
+    "video": false,
+    "pinMedia": "media/pin-1000713979717528664.jpg",
+    "name": "Wallpaper for laptop pink"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/489836896988530269/",
+    "kind": "animation", "video": true,
+    "poster": "media/pin-489836896988530269.jpg",
+    "pinMedia": "media/pin-489836896988530269.mp4",
+    "name": "Sailor Moon lo-fi"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/852869248191729783/",
+    "kind": "animation", "video": true,
+    "poster": "media/pin-852869248191729783.jpg",
+    "pinMedia": "media/pin-852869248191729783.mp4",
+    "name": "Pink × butterfly"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/1136173812271717257/",
+    "kind": "animation",
+    "video": false,
+    "pinMedia": "media/pin-1136173812271717257.gif",
+    "name": "Fly Me to the Moon",
+    "poster": "media/pin-1136173812271717257.jpg"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/1003739835729474024/",
+    "kind": "animation",
+    "mediaType": "gif",
+    "video": true,
+    "pinMedia": "media/pin-1003739835729474024.mp4",
+    "name": "I Love You TV",
+    "poster": "media/pin-1003739835729474024.jpg"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/454511787391944150/",
+    "kind": "animation",
+    "video": false,
+    "pinMedia": "media/pin-454511787391944150.gif",
+    "name": "Кот на пиксельной кухне",
+    "poster": "media/pin-454511787391944150.jpg"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/859202435182616806/",
+    "kind": "animation", "video": true,
+    "poster": "media/pin-859202435182616806.jpg",
+    "pinMedia": "media/pin-859202435182616806.mp4",
+    "name": "Фиолетовый фон"
+  },
+  {
+    "source": "https://ru.pinterest.com/pin/741264419941128900/",
+    "kind": "image",
+    "video": false,
+    "pinMedia": "media/pin-741264419941128900.jpg",
+    "name": "Розовые облака над городом"
+  }
+];
+function paintCardText(context, card, phase, motion, strip = false, backgroundOnly = false) {
+  context.save();
+  const first = colorValue(card.color);
+  const second = card.background === 'gradient' ? colorValue(card.second) : first;
+  const contrast = textColor(first, second);
+  if (first === second) {
+    context.fillStyle = first;
+  } else {
+    const gradient = context.createLinearGradient(37.5, -37.5, 282.5, 207.5);
+    gradient.addColorStop(0, first);
+    gradient.addColorStop(1, second);
+    context.fillStyle = gradient;
+  }
+  if (!strip) context.fillRect(0, 0, 320, 170);
+  if (backgroundOnly) { context.restore(); return; }
+  const text = card.text || 'Пустая карточка';
+  let size = Math.max(12, Math.min(96, Number(card.size) || 52));
+  let lines;
+  do {
+    context.font = '800 ' + size + 'px system-ui, sans-serif';
+    lines = text.split('\n').flatMap(line => {
+      const wrapped = [''];
+      for (const character of line) {
+        const last = wrapped.length - 1;
+        if (wrapped[last] && context.measureText(wrapped[last] + character).width > 304) {
+          wrapped.push(character);
+        } else wrapped[last] += character;
+      }
+      return wrapped;
+    });
+    if (lines.length * size * 1.05 <= 154 || size <= 12) break;
+    size -= 2;
+  } while (true);
+  context.fillStyle = card.ink || contrast.ink;
+  if (!card.ink && contrast.outline) {
+    context.shadowColor = contrast.ink === '#000' ? '#fff' : '#000';
+    context.shadowBlur = 3;
+  }
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  const lineHeight = size * 1.05;
+  if (motion === 'left' || motion === 'right') {
+    const width = context.measureText(text).width;
+    const step = motion === 'left' ? phase : 1 - phase;
+    context.textAlign = 'left';
+    context.fillText(text, strip ? 4 : 320 - (320 + width) * step, 85);
+    if (strip) {
+      context.restore();
+      return Math.ceil(width) + 8;
+    }
+  } else {
+    if (motion === 'pulse') {
+      const scale = 0.95 - 0.05 * Math.cos(phase * 2 * Math.PI);
+      context.translate(160, 85);
+      context.scale(scale, scale);
+      context.translate(-160, -85);
+    }
+    if (motion === 'fade') context.globalAlpha = 0.2 + 0.8 * Math.min(1, phase / 0.35, (1 - phase) / 0.3);
+    lines.forEach((line, index) => context.fillText(line, 160, 85 + (index - (lines.length - 1) / 2) * lineHeight, 304));
+  }
+  context.restore();
+}
+
+const MaxCardBytes = 3000000;
+const MaxCardFrames = 900;
+const videoLimit = card => card.video && card.videoMode !== 'compact' ? 5000000 : MaxCardBytes;
+const encodedFiles = new WeakMap();
+const videoStats = new WeakMap();
+
+async function checkMovie(file) {
+  const invalid = () => { throw new Error('Нужна карточка DHM1 с видео MPEG-1 320×170 до 3 МБ.'); };
+  if (file.size < 24 || file.size > MaxCardBytes) invalid();
+  const data = new DataView(await file.arrayBuffer());
+  const start = 8+data.getUint32(4,true);
+  if (data.getUint32(0)!==0x44484d31 || start < 12 || start>32008 || start+8>file.size ||
+      data.getUint16(8)!==0xffd8 || data.getUint32(start)!==0x1b3 ||
+      (data.getUint32(start+4)>>>8)!==((320<<12)|170)) invalid();
+  const fps = JSMpeg.Decoder.MPEG1Video.PICTURE_RATE[data.getUint8(start+7)&15];
+  let frames=0;
+  for (let i=start;i+8<=file.size;i++) {
+    const code=data.getUint32(i);
+    if (code===0x1b3 && (data.getUint32(i+4)>>>8)!==((320<<12)|170)) invalid();
+    if (code!==0x100) continue;
+    if (![1,2].includes((data.getUint8(i+5)>>3)&7)) invalid();
+    frames++;
+  }
+  if (!frames || !fps || frames>MaxCardFrames || frames/fps>30.05) invalid();
+  videoStats.set(file,{mpeg:true,frames,fps,ms:frames*1000/fps});
+}
+
+function mediaSource(card) {
+  const source = card.url || card.pinMedia || card.mediaData;
+  if (!source) throw new Error('Для карточки нужен файл.');
+  return source;
+}
+
+function waitForMedia(element, event, start) {
+  return new Promise((resolve, reject) => {
+    const finish = error => {
+      clearTimeout(timeout);
+      element.removeEventListener(event, success);
+      element.removeEventListener('error', failed);
+      if (error) reject(error);
+      else resolve();
+    };
+    const success = () => finish();
+    const failed = () => finish(new Error('Не удалось прочитать ' + (event === 'seeked' ? 'кадр видео' : 'медиафайл') + '.', {cause:'media_read'}));
+    const timeout = setTimeout(failed, 15000);
+    element.addEventListener(event, success);
+    element.addEventListener('error', failed);
+    start();
+  });
+}
+
+// Group complete frames so the ESP can inflate one bounded block at a time.
+async function packAnimation(parts) {
+  const blocks = ['DHB1'];
+  let group = [], size = 0;
+  async function flush(first = false) {
+    const raw = new Blob(group);
+    const packed = first ? raw : await new Response(raw.stream()
+      .pipeThrough(new CompressionStream('deflate'))).blob();
+    const header = new DataView(new ArrayBuffer(8));
+    const smaller = packed.size < raw.size;
+    header.setUint32(0, smaller ? packed.size : 0, true);
+    header.setUint32(4, raw.size, true);
+    blocks.push(header, smaller ? packed : raw);
+    group = [];
+    size = 0;
+  }
+  for (let i = 1; i < parts.length; i += 2) {
+    const length = 4 + parts[i + 1].length;
+    if (size + length > 65536) await flush();
+    group.push(parts[i], parts[i + 1]);
+    size += length;
+    if (i === 1) await flush(true);
+  }
+  if (size) await flush();
+  return new Blob(blocks, {type: 'application/octet-stream'});
+}
+
+async function encodeScreenCard(card, budget = videoLimit(card), tryPacking = true, fitFrames = false, progress) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 170;
+  const context = canvas.getContext('2d');
+  if (card.file && card.mediaType==='mpeg1') {
+    await checkMovie(card.file);
+    return card.file;
+  }
+  const parts = [new Uint8Array([68, 72, 67, 49])];
+  let total = 4;
+  let frames = 0;
+  let previousFrame;
+  let previousHeader;
+  const pack = tryPacking && typeof CompressionStream === 'function' &&
+    typeof DecompressionStream === 'function' && (card.kind === 'animation' || card.video ||
+    card.loop || (card.kind === 'text' && card.motion !== 'none'));
+  const frameBudget = pack && !fitFrames ? Math.min(MaxCardBytes * 4, Math.max(budget * 4, MaxCardBytes)) : budget;
+
+  function encodeJpeg(qualities, limit = 32000) {
+    for (const quality of qualities) {
+      const data = canvas.toDataURL('image/jpeg', quality);
+      const jpeg = data.startsWith('data:image/jpeg;') ? data.split(',')[1] : '';
+      if (!jpeg || jpeg.length > 4 * Math.ceil(limit / 3)) continue;
+      const bytes = Uint8Array.from(atob(jpeg), char => char.charCodeAt(0));
+      if (bytes.length <= limit) return bytes;
+    }
+    throw new Error('Кадр не помещается. Нужен более короткий клип.');
+  }
+
+  let mediaQualities = [0.78, 0.72, 0.65, 0.58, 0.50, 0.42];
+  // Compare the pixels Safari actually decodes, including JPEG chroma subsampling.
+  const comparison = document.createElement('canvas');
+  comparison.width = canvas.width;
+  comparison.height = canvas.height;
+  const reader = comparison.getContext('2d', { willReadFrequently: true });
+  async function decodedPixels(jpeg) {
+    const url = URL.createObjectURL(new Blob([jpeg], {type:'image/jpeg'}));
+    try {
+      const image = new Image();
+      await waitForMedia(image, 'load', () => { image.src = url; });
+      reader.drawImage(image, 0, 0);
+      return reader.getImageData(0, 0, canvas.width, canvas.height).data;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function closeEnough(first, second, rms, localRms) {
+    let sum = 0;
+    for (let y = 0; y < canvas.height; y += 8) {
+      for (let x = 0; x < canvas.width; x += 8) {
+        let block = 0;
+        const bottom = Math.min(y + 8, canvas.height);
+        for (let row = y; row < bottom; row++) {
+          let i = (row * canvas.width + x) * 4;
+          for (let col = 0; col < 8; col++, i += 4) {
+            const r = first[i] - second[i], g = first[i+1] - second[i+1], b = first[i+2] - second[i+2];
+            block += r*r + 2*g*g + b*b;
+          }
+        }
+        if (block > (bottom-y) * 8 * 4 * localRms * localRms) return false;
+        sum += block;
+      }
+    }
+    return sum <= canvas.width * canvas.height * 4 * rms * rms;
+  }
+  async function addFrame(delay, expectedFrames, qualities = [0.95, 0.91, 0.86, 0.80, 0.72, 0.62, 0.52]) {
+    if (++frames > MaxCardFrames) throw new Error('Анимация содержит больше 900 кадров.');
+    const remaining = Math.max(1, (expectedFrames || frames) - frames + 1);
+    const limit = Math.min(32000, Math.floor((frameBudget - total) / remaining) - 4);
+    let bytes = encodeJpeg(qualities, limit);
+    if (qualities === mediaQualities && (card.video ? ['B','C'].includes(card.compressionTest) : card.compressionTest !== 'A')) {
+      const strong = card.compressionTest === 'C';
+      const reference = await decodedPixels(bytes);
+      for (const quality of (strong ? [0.33, 0.43, 0.50, 0.64] : [0.50, 0.64])) {
+        const candidate = encodeJpeg([quality], Infinity);
+        if (candidate.length >= bytes.length * 0.96) break;
+        if (closeEnough(reference, await decodedPixels(candidate), strong ? 10 : 7, strong ? 32 : 24)) {
+          bytes = candidate;
+          break;
+        }
+      }
+    }
+    const duration = Math.max(20, Math.min(65535, Math.round(delay)));
+    if (previousFrame?.length === bytes.length && bytes.every((value, i) => value === previousFrame[i])) {
+      const combined = (previousHeader[2] | previousHeader[3] << 8) + duration;
+      if (combined <= 65535) {
+        previousHeader[2] = combined & 255;
+        previousHeader[3] = combined >> 8;
+        return;
+      }
+    }
+    if (total + 4 + bytes.length > frameBudget) {
+      throw new Error('Анимация не помещается в память заколки. Нужен более короткий файл.');
+    }
+    previousHeader = new Uint8Array([bytes.length & 255, bytes.length >> 8, duration & 255, duration >> 8]);
+    previousFrame = bytes;
+    parts.push(previousHeader, bytes);
+    total += 4 + bytes.length;
+  }
+
+  async function stillCard() {
+    const rgba = context.getImageData(0, 0, 320, 170).data;
+    const pixels = new Uint8Array(320 * 170 * 2);
+    for (let src = 0, dst = 0; src < rgba.length; src += 4, dst += 2) {
+      const color = (rgba[src] >> 3) << 11 | (rgba[src + 1] >> 2) << 5 | rgba[src + 2] >> 3;
+      pixels[dst] = color & 255;
+      pixels[dst + 1] = color >> 8;
+    }
+    const preview = encodeJpeg([0.65, 0.45, 0.25, 0.13]);
+    let compactStill;
+    if (card.kind === 'image') {
+      for (const quality of [0.72, 0.86, 0.94]) {
+        const jpeg = encodeJpeg([quality], Infinity);
+        if (jpeg.length > 32000 || jpeg.length + 8 > budget) break;
+        if (closeEnough(rgba, await decodedPixels(jpeg), 10, 30)) {
+          const header = new DataView(new ArrayBuffer(4));
+          header.setUint16(0, jpeg.length, true);
+          header.setUint16(2, 100, true);
+          compactStill = new Blob(['DHC1', header, jpeg], {type:'application/octet-stream'});
+          break;
+        }
+      }
+    }
+    if (typeof CompressionStream === 'function') {
+      const compressed = await new Response(new Blob([pixels]).stream()
+        .pipeThrough(new CompressionStream('deflate'))).blob();
+      if (compressed.size + 4 < pixels.length && compressed.size + preview.length + 8 <= budget) {
+        const header = new DataView(new ArrayBuffer(4));
+        header.setUint32(0, compressed.size, true);
+        if (compactStill && compactStill.size < compressed.size + preview.length + 8) return compactStill;
+        return new Blob(['DHZ1', header, compressed, preview], { type: 'application/octet-stream' });
+      }
+    }
+    if (compactStill && compactStill.size < pixels.length + preview.length + 4) return compactStill;
+    if (pixels.length + preview.length + 4 > budget) {
+      await addFrame(100, 1);
+      return new Blob(parts, { type: 'application/octet-stream' });
+    }
+    return new Blob(['DHR1', pixels, preview], { type: 'application/octet-stream' });
+  }
+
+  function paintMedia(source, width, height, smoothing = true) {
+    const scale = Math.max(320 / width, 170 / height);
+    context.fillStyle = '#29203c';
+    context.fillRect(0, 0, 320, 170);
+    context.imageSmoothingEnabled = smoothing;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, (320 - width * scale) / 2, (170 - height * scale) / 2,
+      width * scale, height * scale);
+  }
+
+  if (card.kind === 'text') {
+    const motion = card.motion || 'right';
+    if (motion === 'none') {
+      paintCardText(context, card, 0, motion);
+      return stillCard();
+    }
+    const period = Math.max(1, Math.min(30, Number(card.speed) || 16)) * 1000;
+    if (pack && (motion === 'left' || motion === 'right')) {
+      const strip = document.createElement('canvas');
+      const sc = strip.getContext('2d');
+      const width = paintCardText(sc, card, 0, motion, true);
+      if (width <= 4096) {
+        strip.width = width;
+        strip.height = 170;
+        paintCardText(sc, card, 0, motion, true);
+        const rgba = sc.getImageData(0, 0, width, 170).data;
+        const packed = await new Response(new Blob([rgba]).stream()
+          .pipeThrough(new CompressionStream('deflate'))).blob();
+        paintCardText(context, card, 0, motion, false, true);
+        // Sample the diagonal background along the top and right edge.
+        const bg = context.getImageData(0, 0, 320, 170).data;
+        const colors = new Uint8Array(489 * 3);
+        for (let i = 0; i < 489; i++) {
+          const x = Math.min(i, 319), y = i - x, at = (320 * y + x) * 4;
+          colors.set(bg.subarray(at, at + 3), i * 3);
+        }
+        paintCardText(context, card, 0.5, motion);
+        const preview = encodeJpeg([0.65, 0.45, 0.25]);
+        const header = new DataView(new ArrayBuffer(16));
+        [width, Math.round(period), motion === 'left' ? 0 : 1, packed.size].forEach((v,i) => header.setUint32(i*4,v,true));
+        const media = new Blob(['DHT1',header,colors,packed,preview], {type:'application/octet-stream'});
+        if (media.size <= budget) return media;
+      }
+    }
+    const count = Math.ceil(period / 40);
+    for (let frame = 0; frame < count; frame++) {
+      paintCardText(context, card, frame / count, motion);
+      await addFrame(period / count, count);
+    }
+  } else if (card.loop) {
+    for (let phase = 0; phase < 4; phase++) {
+      const frame = loopCanvas(card.loop, phase);
+      paintMedia(frame, frame.width, frame.height, false);
+      await addFrame(400);
+    }
+  } else if (card.video) {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    let localVideo;
+    try {
+      if (card.file) {
+        localVideo = URL.createObjectURL(card.file);
+      } else if (card.pinMedia) {
+        const response = await fetch(card.pinMedia);
+        if (!response.ok) throw new Error('Видео не загрузилось.');
+        localVideo = URL.createObjectURL(await response.blob());
+      }
+      await waitForMedia(video, 'loadeddata', () => { video.src = localVideo || mediaSource(card); video.load(); });
+      async function seek(time) {
+        if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - time) < 0.0001) return;
+        await waitForMedia(video, 'seeked', () => { video.currentTime = time; });
+      }
+      if (!Number.isFinite(video.duration) || video.duration <= 0 || video.duration > 30) {
+        throw new Error('Максимальная длина видео — 30 секунд.');
+      }
+      // Estimate bytes at multiple JPEG qualities before lowering the frame rate.
+      const target = Math.max(1,Math.min(MaxCardFrames, Math.round(video.duration*30)));
+      if (card.compressionTest || card.videoMode !== 'smooth') {
+        try {
+          const encoder = new HairClipMpeg();
+          const mode = card.compressionTest || card.videoMode;
+          const initial = mode==='quality'||mode==='A' ? 2 : mode==='compact'||mode==='C' ? 4 : 3;
+          const limit = Math.min(MaxCardBytes,budget);
+          let used = 12, q = initial;
+          const chunks = ['DHM1'];
+          for (let i=0;i<target;i++) {
+            if (card.abort?.()) throw new Error('Отменено');
+            await seek((i+.5)*video.duration/target);
+            paintMedia(video,video.videoWidth,video.videoHeight);
+            if (!i) {
+              const thumb = encodeJpeg([.65,.5,.35,.2]);
+              const header = new DataView(new ArrayBuffer(4));
+              header.setUint32(0,thumb.length,true);
+              chunks.push(header,thumb);
+              used+=thumb.length;
+            }
+            const bytes = encoder.frame(context.getImageData(0,0,320,170).data,i,q);
+            used+=bytes.length;
+            if (used>limit) throw new Error('Видео MPEG-1 не помещается. Сократите длительность.');
+            chunks.push(bytes);
+            if (i%15===14) {
+              const pace=used/limit-(i+1)/target;
+              if (pace>.035 && q<16) q++;
+              else if (pace<-.025 && q>initial) q--;
+            }
+            if (progress && i%8===0) progress(Math.round(100*(i+1)/target));
+          }
+          chunks.push(new Uint8Array([0,0,1,183]));
+          const movie=new Blob(chunks,{type:'application/octet-stream'});
+          videoStats.set(movie,{mpeg:true,frames:target,ms:target*1000/30,fps:30});
+          return movie;
+        } catch (error) {
+          if (error.name==='AbortError' || error.cause==='media_read' || card.compressionTest) throw error;
+          console.warn('Переход на JPEG',error);
+        }
+      }
+      const samples = Math.min(12,target);
+      const levels = [.78,.72,.67,.62,.58,.54,.50,.46,.42,.38,.34,.30];
+      const costs = levels.map(() => 0);
+      for (let i=0;i<samples;i++) {
+        await seek(video.duration*(i+.5)/samples);
+        paintMedia(video,video.videoWidth,video.videoHeight);
+        levels.forEach((quality,index) => {
+          costs[index] += (canvas.toDataURL('image/jpeg',quality).length - 23)*.75 + 4;
+        });
+      }
+      const compact = card.videoMode === 'compact';
+      const floor = levels.indexOf(compact ? .42 : .46);
+      const safeBudget = budget * (pack && !fitFrames ? 1.025 : .96);
+      const count = Math.max(1, Math.min(target, Math.floor(safeBudget*samples/costs[floor])));
+      const best = costs.findIndex(size => size*count/samples <= safeBudget);
+      mediaQualities = levels.slice(best < 0 ? floor : best);
+      const endMs = Math.round(video.duration*1000);
+      for (let frame = 0; frame < count; frame++) {
+        // Sampling inside each interval avoids duplicate seeks on frame boundaries.
+        await seek((frame+.5)*video.duration/count);
+        paintMedia(video, video.videoWidth, video.videoHeight);
+        const delay = Math.round((frame+1)*endMs/count) - Math.round(frame*endMs/count);
+        await addFrame(delay, count, mediaQualities);
+        if (progress && frame%8===0) progress(Math.round(100*(frame+1)/count));
+      }
+    } finally {
+      video.removeAttribute('src');
+      video.load();
+      if (localVideo) URL.revokeObjectURL(localVideo);
+    }
+  } else if (card.kind === 'animation') {
+    const file = card.file || await fetch(mediaSource(card)).then(response => {
+      if (!response.ok) throw new Error('GIF не загрузился.');
+      return response.blob();
+    });
+    if (file.size > 12000000) throw new Error('GIF больше 12 МБ.');
+    const pixels = document.createElement('canvas');
+    const data = new Uint8Array(await file.arrayBuffer());
+    let count = 0;
+    for (const frame of decodeGif(data, true)) {
+      if (++count > MaxCardFrames) throw new Error('Анимация содержит больше 900 кадров.');
+    }
+    for (const frame of decodeGif(data)) {
+      if (!frames) {
+        pixels.width = frame.width;
+        pixels.height = frame.height;
+      }
+      pixels.getContext('2d').putImageData(new ImageData(frame.pixels, frame.width, frame.height), 0, 0);
+      paintMedia(pixels, frame.width, frame.height);
+      await addFrame(frame.delay, count, mediaQualities);
+    }
+  } else {
+    const image = new Image();
+    await waitForMedia(image, 'load', () => { image.src = mediaSource(card); });
+    paintMedia(image, image.naturalWidth, image.naturalHeight);
+    return stillCard();
+  }
+  if (!frames) throw new Error('В файле нет кадров.');
+  function result(blob) {
+    if (card.video) {
+      let ms = 0;
+      for (let i=1;i<parts.length;i+=2) ms += parts[i][2] | parts[i][3] << 8;
+      videoStats.set(blob, {frames:(parts.length-1)/2,ms,fps:frames*1000/ms,fallback:card.videoMode!=='smooth'});
+    }
+    return blob;
+  }
+  if (pack && parts.length > 3) {
+    const packed = await packAnimation(parts);
+    if (packed.size < total && packed.size <= budget) return result(packed);
+    if (total > budget && !fitFrames) return encodeScreenCard(card, budget, true, true, progress);
+  }
+  return result(new Blob(parts, { type: 'application/octet-stream' }));
+}
+
+async function encodeForClip(card, progress) {
+  const cached = card.file && encodedFiles.get(card.file);
+  const key = [card.videoMode,card.compressionTest].join('/');
+  const available = (await request('/api/state')).storage?.uploadBytes;
+  const budget = Math.min(Number.isFinite(available) ? available : MaxCardBytes,videoLimit(card));
+  if (cached?.key === key) {
+    if (cached.blob.size > budget) throw new Error('Для просмотренного файла больше нет места на заколке.');
+    return cached.blob;
+  }
+  if (budget < 1024) throw new Error('Память заколки заполнена.');
+  let media;
+  try {
+    media = await encodeScreenCard(card, budget, true, false, progress);
+  } catch (error) {
+    if (!card.video || error.cause !== 'media_read') throw error;
+    media = await encodeScreenCard(card, budget, true, false, progress);
+  }
+  if (media.size > budget) throw new Error('В памяти заколки не хватает места для этой карточки.');
+  if (card.file) encodedFiles.set(card.file,{key,blob:media});
+  return media;
+}
+
+async function uploadCard(card, progress = toast) {
+  const statusText = card.kind === 'text' ? card.text.trim() : '';
+  const studio = studioSettings(card);
+  if (card.kind === 'animation' && studio.pin) return { statusText, preset: studio.pin, studio };
+  if (card.legacy && card.savedSignature === textSignature(card)) {
+    return { ...card.legacy, studio };
+  }
+  if (card.kind === 'text' && !statusText) throw new Error('Текст не заполнен.');
+  if (new TextEncoder().encode(statusText).length > 120) throw new Error('Максимум 120 байт текста.');
+  if (card.savedMedia && (card.kind !== 'text' || card.savedSignature === textSignature(card))) {
+    return { statusText, media: card.savedMedia, studio };
+  }
+  const media = await encodeForClip(card, percent => {
+    progress('Подготовка видео · '+percent+'%');
+  });
+  progress('Передача на заколку · ' + (media.size/1000000).toFixed(2)+' МБ');
+  const upload = new FormData();
+  upload.append('media', media, 'card.dhc');
+  const result = await request('/api/media', {
+    method: 'POST', headers: { 'X-HairClip-Media': 'DHC1' }, body: upload
+  }, 150000);
+  studio.encodedBytes = media.size;
+  if (videoStats.get(media)?.mpeg) studio.mediaType='mpeg1';
+  return { statusText, media: result.media, studio };
+}
+
+function studioSettings(card) {
+  const { kind, color, second, background, ink, size, motion, speed, duration, name } = card;
+  const pin = pinterestTemplates.find(template => template.pinMedia === card.pinMedia);
+  let mediaType;
+  if (kind === 'animation') {
+    mediaType = card.mediaType || pin?.mediaType;
+    if (!mediaType && card.loop) mediaType = 'pixel_animation';
+    if (!mediaType && (card.file || card.pinMedia || card.mediaData)) mediaType = card.video ? 'video' : 'gif';
+  }
+  return { kind, color, second, background, ink, size, motion, speed, duration, name: name?.slice(0, 100),
+    sourceBytes: card.file?.size ?? card.sourceBytes, encodedBytes: card.encodedBytes, compressionTest: card.compressionTest,
+    libraryKey: card.deviceEntry?.libraryKey || card.libraryKey,
+    pin: pin?.source.split('/').at(-2), mediaType, textRender: kind === 'text' ? 2 : undefined };
+}
+
+function textSignature(card) {
+  const { duration, name, encodedBytes, libraryKey, ...appearance } = studioSettings(card);
+  return JSON.stringify([card.text, appearance]);
+}
+
+function fromSavedCard(entry) {
+    const settings = entry.studio || {};
+    const card = { ...makeCard(entry.statusText || ''), ...settings };
+    const pin = pinterestTemplates.find(template => template.source.split('/').at(-2) === (settings.pin || entry.preset));
+    if (pin) Object.assign(card, { kind: pin.kind, name: settings.name || pin.name, pinMedia: pin.pinMedia, video: pin.video, poster: pin.poster });
+    if (entry.media) {
+      card.savedMedia = entry.media;
+      if (card.kind === 'image') { delete card.pinMedia; delete card.poster; }
+      if (!settings.kind && !entry.statusText) card.kind = 'image';
+      if (card.kind !== 'text' || settings.textRender === 2 || !entry.studio)
+        card.savedSignature = textSignature(card);
+    } else if (entry.jpeg || entry.frames) {
+      card.legacy = { statusText: entry.statusText, jpeg: entry.jpeg, frames: entry.frames, frameMs: entry.frameMs };
+      if (entry.jpeg && !settings.kind) card.kind = 'image';
+      card.savedSignature = textSignature(card);
+    }
+    return card;
+}
