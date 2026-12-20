@@ -28,7 +28,7 @@ async function check(browser,width) {
     switch (url.pathname) {
       case '/api/state':
         stateReads++;
-        return reply({clipId:'test',side:'left',build:55,externalPower:true,developerMode,brightness,
+        return reply({clipId:'test',side:'left',build:56,externalPower:true,developerMode,brightness,
           displayKey,feedRevision:book.revision,storage:{totalBytes:12450000,usedBytes:5820000,uploadBytes:5000000}});
       case '/api/feeds':
         if (request.method()==='PUT') {

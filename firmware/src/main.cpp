@@ -29,6 +29,7 @@
 #include <memory>
 #include <vector>
 #include "maintenance.h"
+#include "text_motion.h"
 #include "embedded_editor.h"
 #define PLM_NO_STDIO
 #include "pl_mpeg.h"
@@ -660,9 +661,8 @@ struct TextStrip {
     bool draw() {
         if (!decodedFrame) return false;
         const uint32_t now = millis();
-        const uint32_t phase = (now - shownSince) % period;
-        const uint32_t travel = DisplayWidth + width - 8;
-        const int offset = int(DisplayWidth) - 4 - int(travel * (right ? period - phase : phase) / period);
+        const auto frame = text_motion::frame(DisplayWidth, width, period, right, now - shownSince);
+        const int offset = frame.offset;
         if (needsBackground) {
             drawRegion(0, 0, DisplayWidth, DisplayHeight, offset);
             needsBackground = false;
@@ -681,7 +681,7 @@ struct TextStrip {
         previousOffset = offset;
         if (glyphLeft < glyphRight) {
             paintPending = true;
-            nextDraw = now + std::max<uint32_t>(40, period / travel);
+            nextDraw = now + frame.waitMs;
         }
         return true;
     }
