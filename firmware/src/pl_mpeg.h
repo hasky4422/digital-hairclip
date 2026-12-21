@@ -2720,6 +2720,9 @@ typedef struct {
 struct plm_video_t {
 	// HairClip's coded frame is 20 x 11 macroblocks.
 	uint32_t unchanged[11];
+	// I/P decoding rotates three buffers. A destination block is already
+	// current if neither of the preceding two P pictures changed it.
+	uint32_t previous_unchanged[11], reusable[11];
 	double framerate;
 	double pixel_aspect_ratio;
 	double time;
@@ -2877,6 +2880,8 @@ void plm_video_set_time(plm_video_t *self, double time) {
 }
 
 void plm_video_rewind(plm_video_t *self) {
+	memset(self->unchanged, 0, sizeof(self->unchanged));
+	memset(self->previous_unchanged, 0, sizeof(self->previous_unchanged));
 	plm_buffer_rewind(self->buffer);
 	self->time = 0;
 	self->frames_decoded = 0;
@@ -3075,7 +3080,11 @@ void plm_video_init_frame(plm_video_t *self, plm_frame_t *frame, uint8_t *base) 
 }
 
 void plm_video_decode_picture(plm_video_t *self) {
-	memset(self->unchanged, 0, sizeof(self->unchanged));
+	for (unsigned i = 0; i < 11; i++) {
+		self->reusable[i] = self->previous_unchanged[i] & self->unchanged[i];
+		self->previous_unchanged[i] = self->unchanged[i];
+		self->unchanged[i] = 0;
+	}
 	plm_buffer_skip(self->buffer, 10); // skip temporalReference
 	self->picture_type = plm_buffer_read(self->buffer, 3);
 	plm_buffer_skip(self->buffer, 16); // skip vbv_delay
@@ -3239,11 +3248,14 @@ void plm_video_decode_macroblock(plm_video_t *self) {
 				(unsigned)self->macroblock_address < 220 && increment > 2) {
 				int x = self->mb_col, y = self->mb_row;
 				int n = increment - 1 < 20 - x ? increment - 1 : 20 - x;
-				plm_frame_t *src = &self->frame_forward, *dst = &self->frame_current;
-				plm_copy_skipped_row(&dst->y, &src->y, x, y, n, 16);
-				plm_copy_skipped_row(&dst->cr, &src->cr, x, y, n, 8);
-				plm_copy_skipped_row(&dst->cb, &src->cb, x, y, n, 8);
-				self->unchanged[y] |= ((1u << n) - 1) << x;
+				uint32_t mask = ((1u << n) - 1) << x;
+				if (!self->assume_no_b_frames || (self->reusable[y] & mask) != mask) {
+					plm_frame_t *src = &self->frame_forward, *dst = &self->frame_current;
+					plm_copy_skipped_row(&dst->y, &src->y, x, y, n, 16);
+					plm_copy_skipped_row(&dst->cr, &src->cr, x, y, n, 8);
+					plm_copy_skipped_row(&dst->cb, &src->cb, x, y, n, 8);
+				}
+				self->unchanged[y] |= mask;
 				self->macroblock_address += n - 1;
 				increment -= n;
 			}

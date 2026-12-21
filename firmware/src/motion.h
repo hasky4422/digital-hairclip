@@ -13,8 +13,43 @@ struct Band {
 bool partialVideo = true, forceRedraw = true;
 unsigned movieMHz = 160;
 uint32_t costAverage = 0;
+
+// Learn during two passes: the cold start often runs the first pictures at
+// 240 MHz, hiding their normal cost until the first replay at 160 MHz.
+// A sparse set of predictable spikes is handled independently of the moving
+// average. Sustained load stays under the original governor's control.
+struct ReplayTiming {
+    uint32_t slow[(MaxMediaFrames+31)/32]{};
+    unsigned index=0, length=0, marked=0, passes=0;
+    void rewind() {
+        if (!index || index>MaxMediaFrames || (length && length!=index)) {
+            *this = {};
+            return;
+        }
+        length=index;
+        index=0;
+        if (passes<2) ++passes;
+    }
+    bool boost() const {
+        if (!length || marked*5>length || index>length) return false;
+        const unsigned i = index==length ? 0 : index;
+        return slow[i/32] & (1u<<(i%32));
+    }
+    void record(bool missedAt160) {
+        if (passes<2 && missedAt160 && index<MaxMediaFrames) {
+            const uint32_t bit = 1u<<(index%32);
+            if (!(slow[index/32] & bit)) {
+                slow[index/32] |= bit;
+                ++marked;
+            }
+        }
+        ++index;
+    }
+};
+ReplayTiming replayTiming;
 struct PanelStats {
     uint32_t pixels = 0, windows = 0, skipped = 0, cached = 0, fast = 0;
+    uint32_t videoUs = 0, deadlineUs = 0;
     uint32_t jpegFrames = 0;
     uint64_t jpegRead = 0, jpegDecode = 0, jpegSend = 0;
 };
@@ -34,27 +69,40 @@ static void trackPanel() {
 // GIFs can resume from the file at an independent frame or block boundary.
 struct LoopCache {
     static constexpr size_t Limit = 3 * 1024 * 1024;
+    static constexpr size_t AnimationLimit = 6 * 1024 * 1024;
+    static constexpr size_t Reserve = 1800000 + 4096;
+    size_t capacity = 0;
     std::unique_ptr<uint8_t, decltype(&free)> bytes{nullptr,free};
     size_t used = 0, cursor = 0;
     size_t checkpoint = 0, resumeAt = 0;
     bool ready = false, partial = false;
     void clear() {
         bytes.reset();
-        used = cursor = checkpoint = resumeAt = 0;
+        capacity = used = cursor = checkpoint = resumeAt = 0;
         ready = partial = false;
     }
     void begin(size_t size) {
         clear();
-        if (size <= 180000) allocate();
+        if (size <= 180000) allocate(Limit);
     }
     void beginAnimation() {
         clear();
-        allocate();
+        allocate(AnimationLimit);
     }
-    void allocate() {
-        if (partialVideo && !radio &&
-            heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > Limit + 1800000)
-            bytes.reset(static_cast<uint8_t*>(ps_malloc(Limit)));
+    void allocate(size_t limit) {
+        if (!partialVideo || radio) return;
+        const size_t available = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        if (available <= Reserve) return;
+        const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+        size_t request = std::min({limit, available-Reserve, largest});
+        // Include allocator rounding in the reserve. A fragmented heap may
+        // still fit a prefix. Never grow or relocate this arena during a frame.
+        request -= request % 65536;
+        while (request >= 2 * DisplayWidth * DisplayHeight + 64) {
+            bytes.reset(static_cast<uint8_t*>(ps_malloc(request)));
+            if (bytes) { capacity = request; return; }
+            request /= 2;
+        }
     }
     void commitAnimationFrame(size_t nextOffset) {
         if (!bytes || partial || ready) return;
@@ -101,7 +149,7 @@ struct LoopCache {
             if (end > used || rect.x+rect.w > DisplayWidth || rect.y+rect.h > DisplayHeight) return false;
             memcpy(decodedFrame, bytes.get()+pos+sizeof(rect), size);
             cursor = end == used ? 0 : end;
-        } else if (end > Limit) {
+        } else if (end > capacity) {
             overflow();
         } else {
             memcpy(bytes.get()+pos, &rect, sizeof(rect));
@@ -114,7 +162,7 @@ struct LoopCache {
         if (!bytes || (!ready && partial)) return;
         size_t pos = ready ? cursor : used;
         auto copy = [&](void* field, size_t length) {
-            if (pos + length > (ready ? used : Limit)) return false;
+            if (pos + length > (ready ? used : capacity)) return false;
             if (ready) memcpy(field, bytes.get()+pos, length);
             else memcpy(bytes.get()+pos, field, length);
             pos += length;
@@ -137,6 +185,12 @@ struct LoopCache {
     }
 };
 LoopCache loopCache;
+
+static unsigned playbackClock(bool anticipate = true) {
+    if (presetCpuMHz) return presetCpuMHz;
+    if (anticipate && !radio && !loopCache.ready && replayTiming.boost()) return 240;
+    return movieMHz;
+}
 
 static void adaptSpeed(unsigned elapsedUs, unsigned periodMs) {
     if (presetCpuMHz || radio) return;

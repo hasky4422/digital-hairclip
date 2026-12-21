@@ -17,8 +17,11 @@ constexpr unsigned DisplayWidth=320, DisplayHeight=170;
 constexpr int MALLOC_CAP_SPIRAM=0;
 bool radio=false, batteryLogging=false;
 unsigned presetCpuMHz=0;
-size_t heap_caps_get_free_size(int) { return 8000000; }
-void* ps_malloc(size_t n) { return malloc(n); }
+constexpr unsigned MaxMediaFrames=900;
+size_t available=8000000, largest=8000000, allocationLimit=8000000;
+size_t heap_caps_get_free_size(int) { return available; }
+size_t heap_caps_get_largest_free_block(int) { return largest; }
+void* ps_malloc(size_t n) { return n<=allocationLimit ? malloc(n) : nullptr; }
 unsigned getCpuFrequencyMhz() { return 160; }
 unsigned micros() { return 0; }
 
@@ -78,7 +81,7 @@ static void jpegAnimation(unsigned frames,unsigned block,bool limited) {
             assert(period==100+i && d.rows[10]==AllColumns);
             assert(std::all_of(framebuffer.begin(),framebuffer.end(),[i](auto v){return v==i+1;}));
             assert(loopCache.advanceAnimation(file,0,replay,file.pos%block==0));
-            assert(loopCache.used<=LoopCache::Limit);
+            assert(loopCache.used<=loopCache.capacity && loopCache.capacity<=available-LoopCache::Reserve);
         }
         assert(limited==loopCache.partial);
         if (pass) {
@@ -88,7 +91,7 @@ static void jpegAnimation(unsigned frames,unsigned block,bool limited) {
     }
 }
 
-static void rectangles(unsigned frames) {
+static void rectangles(unsigned frames, bool limited) {
     struct Rect { uint32_t bytes; uint16_t duration,delta,x,y,w,h; };
     loopCache.beginAnimation();
     Animation file{0,frames};
@@ -116,16 +119,68 @@ static void rectangles(unsigned frames) {
             std::fill(framebuffer.begin(),framebuffer.end(),0xffff);
         }
     }
-    assert(loopCache.partial==(frames>60));
+    assert(loopCache.partial==limited);
     loopCache.clear();
 }
 
+static void timing() {
+    // Two outliers, including the first picture after a rewind.
+    for (int pass=0;pass<3;pass++) {
+        for (unsigned i=0;i<50;i++) {
+            const bool heavy=i==0 || i==31;
+            assert(playbackClock()==(pass && heavy ? 240u : 160u));
+            replayTiming.record(heavy && !pass);
+        }
+        if (pass) assert(playbackClock()==240);
+        replayTiming.rewind();
+    }
+    assert(playbackClock(false)==160);
+    ReplayTiming cold;
+    for (unsigned pass=0;pass<3;++pass) {
+        for (unsigned i=0;i<20;++i) {
+            assert(cold.boost()==((pass && i==11) || (pass==2 && i==2)));
+            cold.record(i==11 || (pass==1 && i==2) || (pass==2 && i==7));
+        }
+        cold.rewind();
+    }
+    assert(cold.marked==2);
+    presetCpuMHz=80;
+    assert(playbackClock()==80);
+    presetCpuMHz=0;
+    loopCache.ready=true;
+    assert(playbackClock()==160);
+    loopCache.clear();
+    replayTiming={};
+    for (unsigned i=0;i<50;i++) replayTiming.record(true);
+    replayTiming.rewind();
+    assert(playbackClock()==160); // Leave sustained load to the moving average.
+    replayTiming={};
+    for (unsigned i=0;i<=MaxMediaFrames;i++) replayTiming.record(i==0);
+    replayTiming.rewind();
+    assert(!replayTiming.length && !replayTiming.marked && playbackClock()==160);
+}
+
 int main(int argc,char** argv) {
+    timing();
+    available=LoopCache::Reserve;
+    loopCache.beginAnimation();
+    assert(!loopCache.bytes);
+    available=8000000;
+    largest=LoopCache::Limit;
     jpegAnimation(12,1,false);
     jpegAnimation(40,1,true);
     jpegAnimation(40,5,true);
-    rectangles(6);
-    rectangles(80);
+    rectangles(6,false);
+    rectangles(80,true);
+    largest=available;
+    jpegAnimation(40,5,false);
+    rectangles(80,false);
+    allocationLimit=LoopCache::Limit;
+    jpegAnimation(40,5,true);
+    assert(loopCache.capacity && loopCache.capacity<=allocationLimit);
+    allocationLimit=available;
+    loopCache.begin(100000);
+    assert(loopCache.capacity==LoopCache::Limit);
     radio=true;
     loopCache.beginAnimation();
     assert(!loopCache.bytes);

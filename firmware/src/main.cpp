@@ -269,6 +269,7 @@ static bool openMovie(uint8_t* bytes, size_t size) {
     forceRedraw=true;
     costAverage=0;
     movieMHz=160;
+    replayTiming = {};
     loopCache.begin(size);
     return true;
 }
@@ -282,6 +283,7 @@ static bool drawMovieFrame(VideoTiming* timing, bool verify = false) {
     if (!frame && !loopCache.ready) {
         loopCache.finish();
         if (!loopCache.ready) {
+            replayTiming.rewind();
             plm_video_rewind(presetVideo);
             frame = plm_video_decode(presetVideo);
             forceRedraw=true;
@@ -303,10 +305,14 @@ static bool drawMovieFrame(VideoTiming* timing, bool verify = false) {
     if (loopCache.ready) lastPanel.cached=1;
     else loopCache.exchange(damage,framePeriodMs);
     trackPanel();
-    adaptSpeed(uint32_t(micros()-decodeStart),framePeriodMs);
+    const uint32_t finished = micros();
+    const uint32_t frameUs = finished - decodeStart;
+    lastPanel.videoUs = frameUs;
+    lastPanel.deadlineUs = framePeriodMs * 1000u;
+    if (!loopCache.ready)
+        replayTiming.record(!radio && !presetCpuMHz && !lastPanel.fast && frameUs >= lastPanel.deadlineUs);
+    adaptSpeed(frameUs,framePeriodMs);
     if (timing) {
-        const uint32_t finished = micros();
-        const uint32_t frameUs = finished - decodeStart;
         auto addFrame = [&](VideoTiming& sample) {
             ++sample.frames;
             sample.decodeUs += uint32_t(colorStart - decodeStart);
@@ -742,6 +748,8 @@ static bool drawGifFrame() {
     const uint32_t start = millis();
     GifFrame f;
     const bool replay = loopCache.ready;
+    if (!replay && playingMedia.position()==gifStart && !loopCache.bytes && !radio)
+        loopCache.beginAnimation();
     if (!replay && !f.read(playingMedia, playingMedia.position() == gifStart)) return false;
     if (!loopCache.rectangle(f)) return false;
     for (unsigned row = 0; row < f.h; ++row) {
@@ -837,15 +845,23 @@ bool drawJpegMotion() {
     if (loopCache.ready) {
         loopCache.exchange(jpegDamage,duration);
     } else if (playingBlocks) {
-        if (playbackBlock.at==playbackBlock.end && !playbackBlock.load(playingMedia)) return false;
+        if (playbackBlock.at==playbackBlock.end) {
+            if (!loopCache.bytes && !radio && playingMedia.position()==CardMagicBytes) {
+                loopCache.beginAnimation();
+                if (loopCache.bytes) forceRedraw=true;
+            }
+            if (!playbackBlock.load(playingMedia)) return false;
+        }
         readDone=micros();
         if (!playbackBlock.frame(true,duration)) return false;
     } else {
         uint16_t length;
         if (!mediaFrame(playingMedia,length,duration)) return false;
         animated=playingMedia.size()>8u+length;
-        if (animated && forceRedraw && !loopCache.bytes && playingMedia.position()==CardMagicBytes+4)
+        if (animated && !radio && !loopCache.bytes && playingMedia.position()==CardMagicBytes+4) {
             loopCache.beginAnimation();
+            if (loopCache.bytes) forceRedraw=true;
+        }
         if (playingMedia.read(jpegBytes,length)!=length) return false;
         readDone=micros();
         if (!decodeCardJpeg(jpegBytes,length,true,animated)) return false;
@@ -887,7 +903,6 @@ bool paintMediaFrame(const char* id) {
             gifStart = 8 + thumb;
             if (!thumb || !playingMedia.seek(gifStart)) return false;
             gifScreen.reset(static_cast<uint16_t*>(ps_malloc(RawCardBytes)));
-            if (gifScreen) loopCache.beginAnimation();
             return gifScreen && drawGifFrame();
         }
         if (!memcmp(magic, "DHM1", 4)) {
@@ -915,7 +930,6 @@ bool paintMediaFrame(const char* id) {
         playingBlocks = !memcmp(magic, "DHB1", sizeof(magic));
         playbackBlock.at = playbackBlock.end = 0;
         if (!playingRaw && !playingBlocks && memcmp(magic, "DHC1", sizeof(magic))) return false;
-        if (playingBlocks && decodedFrame) loopCache.beginAnimation();
     }
     if (gifScreen) return drawGifFrame();
     if (scrollText.rgba) return scrollText.draw();
@@ -1527,6 +1541,14 @@ void collectUnusedMedia();
 
 void startRadio() {
     setDisplayCpuSpeed(240);
+    // The Wi-Fi details screen interrupts playback. Release the GIF arena
+    // before opening the editor, including any partially replayed block.
+    if (playingMedia && loopCache.bytes && !presetVideo) {
+        playingMedia.close();
+        gifScreen.reset();
+        playbackBlock.bytes.reset();
+        loopCache.clear();
+    }
     collectUnusedMedia();
     WiFi.mode(WIFI_AP);
     // Local editor only. With a zero gateway ESP-IDF omits DHCP option 3,
@@ -1547,6 +1569,7 @@ void startRadio() {
 
 void showStatus(JsonVariantConst status) {
     loopCache.clear();
+    replayTiming = {};
     movieMHz=160;
     costAverage=0;
     releaseDisplayDma();
@@ -2849,7 +2872,8 @@ void provision() {
             loopCache.clear();
             releaseDisplayDma();
             wakeScreen();
-        } else if (line.startsWith("VIDCARD ") && !radio && !batteryLogging) {
+        } else if ((line.startsWith("VIDCARD ") || line.startsWith("VIDPAIR ")) && !radio && !batteryLogging) {
+            const bool paired = line.startsWith("VIDPAIR ");
             String id = line.substring(8);
             File testFile = LittleFS.open(mediaPath(id.c_str()), FILE_READ);
             char magic[4];
@@ -2864,25 +2888,59 @@ void provision() {
                     showStatus(test.as<JsonVariantConst>());
                     unsigned frames=0, pixels=0, skipped=0, cached=0;
                     uint32_t cachedUs=0, normalUs=0;
+                    unsigned fast=0, late=0, repeats=0, repeatLate=0, repeatFast=0;
+                    // Compare one full, warmed-up pass without anticipation to
+                    // the immediately following pass with it on the same stream.
+                    const bool compare = paired && !memcmp(magic,"DHM1",4);
+                    const unsigned limitMs = compare ? 100000 : 24000;
+                    unsigned passLate=0, passFast=0, passUs=0, passPixels=0;
                     const uint32_t started=millis();
-                    while (millis()-started<24000) {
-                        setDisplayCpuSpeed(presetCpuMHz ? presetCpuMHz : movieMHz);
+                    while (millis()-started<limitMs) {
+                        const bool anticipate = !compare || (replayTiming.length && frames>=2*replayTiming.length);
+                        setDisplayCpuSpeed(playbackClock(anticipate));
                         paintPending=false;
                         lastPanel = {};
                         const uint32_t before = micros();
                         if (!paintMediaFrame(id.c_str()) || !paintPending) break;
                         (lastPanel.cached ? cachedUs : normalUs) += micros()-before;
                         cached += lastPanel.cached;
+                        fast += lastPanel.fast;
+                        if (lastPanel.deadlineUs) {
+                            const bool missed = lastPanel.videoUs >= lastPanel.deadlineUs;
+                            late += missed;
+                            if (replayTiming.length) {
+                                ++repeats;
+                                repeatLate += missed;
+                                repeatFast += lastPanel.fast;
+                                if (compare) {
+                                    passLate += missed;
+                                    passFast += lastPanel.fast;
+                                    passUs += lastPanel.videoUs;
+                                    passPixels += lastPanel.pixels;
+                                }
+                            }
+                        }
                         ++frames;
                         pixels+=lastPanel.pixels;
                         skipped+=lastPanel.skipped;
-                        while (!due(nextDraw) && millis()-started<24000) delay(1);
+                        if (compare) {
+                            if (loopCache.ready) break;
+                            if (replayTiming.length && repeats && repeats%replayTiming.length==0) {
+                                Serial.printf("VIDPAIR anticipate=%u frames=%u late=%u fast=%u us=%u pixels=%u\n",
+                                    unsigned(anticipate),replayTiming.length,passLate,passFast,passUs,passPixels);
+                                passLate=passFast=passUs=passPixels=0;
+                                if (anticipate) break;
+                            }
+                        }
+                        while (!due(nextDraw) && millis()-started<limitMs) delay(1);
                         delay(1);
                     }
                     Serial.printf("VIDCARD frames=%u ms=%lu pixels=%u skipped=%u cached=%u "
-                                  "normal_us=%u cached_us=%u cache_bytes=%u\n", frames,
+                                  "normal_us=%u cached_us=%u cache_bytes=%u capacity=%u "
+                                  "fast=%u late=%u repeats=%u repeat_late=%u repeat_fast=%u\n", frames,
                         static_cast<unsigned long>(millis()-started),pixels,skipped,cached,
-                        unsigned(normalUs),unsigned(cachedUs),unsigned(loopCache.used));
+                        unsigned(normalUs),unsigned(cachedUs),unsigned(loopCache.used),
+                        unsigned(loopCache.capacity),fast,late,repeats,repeatLate,repeatFast);
                     showStatus(original.as<JsonVariantConst>());
                 }
             }
@@ -3471,7 +3529,7 @@ void loop() {
              (batteryVisible && due(batteryUntil))) {
         const bool motion = !wifiDetailsVisible && (presetVideo || confirmed["preset"].is<const char*>() ||
             confirmed["media"].is<const char*>());
-        setDisplayCpuSpeed(motion ? (presetCpuMHz ? presetCpuMHz : movieMHz) : 160);
+        setDisplayCpuSpeed(motion ? playbackClock() : 160);
     }
     if (!learningHold && power.sampled == power.stable && selectButton.sampled == selectButton.stable) draw();
     if (!radio) setDisplayCpuSpeed(80);
