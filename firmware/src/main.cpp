@@ -1464,7 +1464,10 @@ void startRadio() {
     setDisplayCpuSpeed(240);
     collectUnusedMedia();
     WiFi.mode(WIFI_AP);
-    if (!WiFi.softAP(network.c_str(), wifiPassword.c_str(), 1, false, 2)) {
+    // Local editor only. With a zero gateway ESP-IDF omits DHCP option 3,
+    // so the phone can keep using cellular data for the GitHub download.
+    if (!WiFi.softAPConfig(IPAddress(192,168,4,1), IPAddress(0,0,0,0), IPAddress(255,255,255,0)) ||
+        !WiFi.softAP(network.c_str(), wifiPassword.c_str(), 1, false, 2)) {
         WiFi.mode(WIFI_OFF);
         return;
     }

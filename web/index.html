@@ -83,6 +83,12 @@ header .wifiRow{gap:4px}header .exit{padding:6px 9px;min-height:38px;color:var(-
 #tools h2{font-size:17px}#tools .actions{display:flex;gap:6px;flex-wrap:wrap}
 #tools .actions button{font-size:12px;flex:1}
 #tools p{font-size:14px}#tools summary{cursor:pointer;font-weight:600}
+#otaSpace{padding:12px;border-radius:12px;line-height:1.5}
+#otaSpace b,#otaSpace span{display:block;white-space:pre-line}
+#wifiStatus:empty{display:none}
+#otaDone{margin:auto;max-width:360px;text-align:center;padding:24px;line-height:1.5}
+#otaDone strong{display:grid;place-items:center;margin:0 auto 16px;width:56px;height:56px;background:var(--mint);color:var(--green);border-radius:50%;font-size:30px}
+#otaDone p{margin-top:12px}
 #tools a{color:var(--plum)}#wifiUpdate{background:var(--plum);color:white}
 #tools dd{margin:0}#tools .buttonReadout>div,.developerToggle{display:flex;justify-content:space-between;gap:6px}
 #tools details[open]>*{margin-top:10px}
@@ -104,18 +110,23 @@ img[src^="data:image/png"]{image-rendering:pixelated}
 .developerToggle{align-items:center;flex-direction:row-reverse;font-weight:700}
 #tools details[open]{display:block}
 </style><div id=wrap><aside><div class=flex id=wordmark><svg viewBox="0 0 36 36" fill=none stroke=currentColor stroke-width=2.6><rect x=2 y=7 width=32 height=22 rx=8 /><path d="M19 9v18M7 18h7m12-4v8m-4-4h8"/></svg>HairClip</div><div id=review></div><div id=steps></div><footer>Изменения лент сохраняются на заколке автоматически.</footer></aside>
-<section id=phone><header id=head></header><main id=content><div id=view></div><div id=tools hidden class=stack></div></main><div id=commit></div><nav id=bottom></nav><div role=status id=message></div></section>
+<section id=phone><section id="otaDone" role="status" hidden>
+<strong aria-hidden="true">✓</strong><h2>Обновление записано</h2>
+<p id="otaBuild"></p><p>Заколка перезагрузится сама, и её Wi‑Fi отключится. Можно закрыть страницу.</p>
+<p class="hint">Чтобы снова открыть редактор, трижды нажмите нижнюю кнопку и подключитесь к сети заколки.</p>
+</section><header id=head></header><main id=content><div id=view></div><div id=tools hidden class=stack></div></main><div id=commit></div><nav id=bottom></nav><div role=status id=message></div></section>
 <dialog id=pop></dialog></div>
 
 <div hidden id=parking><div id=settingsTools class=stack>
 <section class="wifiPage" id="wifiPage" aria-labelledby="wifiHeading">
 <h2 id="wifiHeading">Обновление прошивки</h2>
 <p id="otaStatus" role="status">Проверка версии…</p>
-<p>Оставайтесь в сети заколки и включите мобильный интернет. Safari скачает прошивку с GitHub после подтверждения установки.</p>
+<p>Оставайтесь в сети заколки и включите мобильный интернет. Телефон скачает файл после подтверждения установки.</p>
+<p id="otaSpace" class="ok" hidden><b>Памяти достаточно</b><span id="otaSizes"></span>Библиотека и настройки сохранятся.</p>
 <button id="wifiUpdate" disabled>Проверить обновления</button>
 <p id="wifiStatus" role="status"></p>
 <progress id="otaProgress" hidden max="100" aria-label="Передача прошивки"></progress>
-<p class="hint">Во время установки страница должна оставаться открытой. Библиотека и настройки сохраняются.</p>
+<p class="hint">Во время установки страница должна оставаться открытой.</p>
 <details id="updateSource"><summary>Источник обновлений</summary>
 <label for="manifestUrl">Адрес manifest.json</label>
 <input id="manifestUrl" type="url" inputmode="url" placeholder="https://…" autocomplete="off" spellcheck="false" autocapitalize="none">

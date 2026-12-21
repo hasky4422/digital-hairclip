@@ -256,7 +256,10 @@ async function readInventory() {
   }
   return result;
 }
-const updatePage = byId('wifiPage');
+const otaSpace = byId('otaSpace');
+function firmwareSize(bytes) {
+  return (bytes/1048576).toFixed(2).replace('.', ',') + ' МиБ';
+}
 const sourceField = byId('manifestUrl');
 const action = byId('wifiUpdate');
 const otaNote = byId('wifiStatus');
@@ -270,6 +273,8 @@ function httpsUrl(value) {
 }
 function clearRelease() {
   availableUpdate = undefined;
+  otaSpace.hidden = true;
+  meter.hidden = true;
   action.textContent = 'Проверить обновления';
   action.disabled = starting || !installed || !sourceField.value.trim();
   otaNote.textContent = sourceField.value.trim() ? '' : 'Источник обновлений пока не настроен.';
@@ -283,11 +288,18 @@ defaultSource.onclick = () => {
 };
 sourceField.oninput = clearRelease;
 async function readUpdateStatus() {
-  action.disabled = true;
+  installed = undefined;
+  clearRelease();
   const status = byId('otaStatus');
   try {
     installed = await request('/api/ota');
-    if (!installed.board || !installed.maxSize || !Number.isInteger(installed.build)) throw new Error();
+    if (!installed.board || !Number.isInteger(installed.build)) throw new Error();
+    if (!Number.isSafeInteger(installed.maxSize) || installed.maxSize <= 0) {
+      installed = undefined;
+      status.textContent = 'Нет доступного раздела для прошивки. Удалять файлы из библиотеки не нужно.';
+      otaNote.textContent = '';
+      return;
+    }
     status.textContent = 'Установлена сборка ' + installed.build;
     if (!sourceField.value) {
       try { sourceField.value = localStorage.getItem(sourceKey) || ''; } catch {}
@@ -331,7 +343,8 @@ function sendImage(image, metadata) {
       let result;
       try { result = JSON.parse(xhr.responseText); } catch {}
       if (xhr.status === 200 && result?.restarting) return resolve();
-      const reasons = {invalid_signature:'Подпись прошивки не подтверждена.',old_build:'Уже установлена эта или более новая версия.',
+      const reasons = {invalid_size:'Файл не помещается в раздел прошивки. Удаление карточек не поможет.',
+        flash_begin:'Не удалось начать запись в раздел прошивки.',invalid_signature:'Подпись прошивки не подтверждена.',old_build:'Уже установлена эта или более новая версия.',
         checksum_mismatch:'Файл повреждён.',size_mismatch:'Передана только часть файла.'};
       reject(new Error(reasons[result?.error] || 'Заколка отклонила обновление.'));
     };
@@ -358,11 +371,16 @@ action.onclick = async () => {
           'На заколке установлена более новая сборка. На источнике доступна сборка ' + info.build + '.';
       } else {
         const {board,build,size,sha256,signature} = info;
-        if (!Number.isSafeInteger(size) || size < 1 || size > installed.maxSize ||
+        if (Number.isSafeInteger(size) && size > installed.maxSize)
+          throw new Error('Недостаточно места для прошивки. Файл — ' + size.toLocaleString('ru-RU') +
+            ' Б, раздел — ' + installed.maxSize.toLocaleString('ru-RU') + ' Б. Библиотека хранится отдельно.');
+        if (!Number.isSafeInteger(size) || size < 1 ||
             !/^[a-f0-9]{64}$/.test(sha256) || !/^[a-f0-9]{16,144}$/i.test(signature))
           throw new Error('Некорректные данные сборки или отсутствует подпись.');
         availableUpdate = {url:httpsUrl(info.url),meta:{board,build,size,sha256,signature}};
-        otaNote.textContent = 'Доступна сборка ' + build + ' · ' + (size/1048576).toFixed(2) + ' МиБ';
+        byId('otaSizes').textContent = 'Загрузка — ' + firmwareSize(size) + '.\nРаздел прошивки — ' + firmwareSize(installed.maxSize) + '.';
+        otaSpace.hidden = false;
+        otaNote.textContent = '';
         action.textContent = 'Установить сборку ' + build;
       }
       try { if (!new URL(url).search) localStorage.setItem(sourceKey,url); } catch {}
@@ -381,9 +399,11 @@ action.onclick = async () => {
     meter.value = 0;
     await sendImage(image,availableUpdate.meta);
     restart = true;
-    meter.value = 100;
-    action.textContent = 'Перезапуск';
-    otaNote.textContent = 'Прошивка проверена. Заколка перезапускается. Для входа в редактор — три нажатия кнопки питания.';
+    sessionEnded = true;
+    meter.hidden = true;
+    byId('otaBuild').textContent = 'Сборка ' + availableUpdate.meta.build + ' прошла проверку.';
+    byId('wrap').querySelector('aside').hidden = true;
+    for (const element of byId('phone').children) element.hidden = element.id !== 'otaDone';
   } catch (error) {
     meter.hidden = true;
     otaNote.textContent = error instanceof SyntaxError || error instanceof TypeError ? 'Некорректный адрес или формат обновления.' : error.message;

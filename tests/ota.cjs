@@ -35,14 +35,14 @@ async function check(browser) {
   const p = await browser.newPage({viewport:{width:390,height:844}});
   p.setDefaultTimeout(live?45000:10000);
   const errors = [], posts = [];
-  let installed = build, downloads = 0, bad = false;
+  let installed = build, downloads = 0, override, maxSize = 2097152, rejected = false;
   p.on('pageerror',e=>errors.push(e.message));
   p.on('requestfailed',r=>console.log('Failed request',r.url(),r.failure()?.errorText));
   await p.route('**/*',async route=>{
     const request=route.request(), u=new URL(request.url());
     const reply=json=>route.fulfill({json});
     if (u.origin+u.pathname===url) {
-      if (bad) return route.fulfill({headers:cors,json:{...manifest,board:'wrong-board'}});
+      if (override) return route.fulfill({headers:cors,json:{...manifest,...override}});
       return live ? route.continue() : route.fulfill({headers:cors,json:manifest});
     }
     if (u.href===manifest.url) {
@@ -51,7 +51,8 @@ async function check(browser) {
     }
     if (u.origin!==origin) return route.abort();
     if (u.pathname==='/api/ota') {
-      if (request.method()==='GET') return reply({board,build:installed,maxSize:2097152,url,defaultUrl:url});
+      if (request.method()==='GET') return reply({board,build:installed,maxSize,url,defaultUrl:url});
+      if (rejected) return route.fulfill({status:400,json:{error:'invalid_size'}});
       posts.push({metadata:request.headers()['x-hairclip-update'],body:request.postDataBuffer()});
       return reply({restarting:true});
     }
@@ -65,7 +66,7 @@ async function check(browser) {
   const button=p.locator('#wifiUpdate'), status=p.locator('#wifiStatus');
   async function step() {
     await button.click();
-    await p.waitForFunction(()=>!byId('wifiUpdate').disabled || byId('otaProgress').value===100);
+    await p.waitForFunction(()=>!byId('wifiUpdate').disabled || !byId('otaDone').hidden);
     console.log(await status.textContent());
   }
   await p.goto(origin+'/#settings');
@@ -77,14 +78,48 @@ async function check(browser) {
   installed=build-1;
   await p.reload();
   await p.waitForFunction(()=>listsReady && !byId('wifiUpdate').disabled);
-  bad=true;
+  override={size:maxSize+1};
+  await step();
+  const message=(await status.textContent()).replace(/\s/g,'');
+  assert.match(message,/Недостаточно/);
+  assert(message.includes('2097153') && message.includes('2097152'));
+  assert.equal(await button.textContent(),'Проверить обновления');
+  assert(await p.locator('#otaSpace').isHidden());
+  assert.equal(downloads,0);
+  override={board:'wrong-board'};
   await step();
   assert.match(await status.textContent(),/не подходит/);
-  bad=false;
+  override={size:maxSize};
+  await step();
+  assert(await p.locator('#otaSpace').isVisible());
+  assert.match(await p.locator('#otaSizes').textContent(),/2,00 МиБ.*2,00 МиБ/s);
+  await p.locator('#updateSource summary').click();
+  await p.locator('#manifestUrl').fill(url+'?alternative=1');
+  assert(await p.locator('#otaSpace').isHidden());
+  await p.locator('#defaultUpdateSource').click();
+  maxSize=0;
+  await p.reload();
+  await p.waitForFunction(()=>byId('otaStatus').textContent.includes('Нет доступного раздела'));
+  assert(await button.isDisabled());
+  maxSize=2097152;
+  override=undefined;
+  await p.reload();
+  await p.waitForFunction(()=>listsReady && !byId('wifiUpdate').disabled);
   await step();
   assert.equal(await button.textContent(),'Установить сборку '+build);
   assert.equal(downloads,0);
   assert.equal(posts.length,0);
+  assert.match(await p.locator('#otaSpace').innerText(),/Памяти достаточно/);
+  assert((await p.locator('#otaSizes').textContent()).includes((size/1048576).toFixed(2).replace('.',',')));
+  if (!live) {
+    rejected=true;
+    await step();
+    assert.match(await status.textContent(),/не помещается/);
+    assert(await p.locator('#otaDone').isHidden());
+    assert(await button.isEnabled());
+    rejected=false;
+    downloads=0;
+  }
   await step();
   assert.equal(downloads,1);
   assert.equal(posts.length,1);
@@ -92,7 +127,15 @@ async function check(browser) {
   const start=posts[0].body.indexOf(Buffer.from('\r\n\r\n'))+4;
   assert(start>3);
   assert.equal(digest(posts[0].body.subarray(start,start+size)),sha256);
-  assert.match(await status.textContent(),/перезапускается/);
+  const done=p.locator('#otaDone');
+  assert(await done.isVisible());
+  assert.match(await done.innerText(),/Обновление записано/);
+  assert((await done.innerText()).includes('Сборка '+build));
+  assert.equal(await p.locator('button:visible,progress:visible,#connection:visible').count(),0);
+  await p.setViewportSize({width:320,height:480});
+  assert(await done.evaluate(el=>el.scrollHeight<=innerHeight && el.scrollWidth<=innerWidth));
+  await p.evaluate(()=>{location.hash='library'});
+  assert(await done.isVisible());
   assert.deepEqual(errors,[]);
   console.log(live?'GitHub to browser to mock device OK':'Offline OTA flow OK');
 }
