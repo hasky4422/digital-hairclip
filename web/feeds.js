@@ -5,7 +5,7 @@ const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="c
 const tabs=['Ленты','Библиотека','Заколка','Настройки'],icons=['feed','lib','dev','settings']
 const notes=[
 ['В каком порядке показывать?','Выберите «Основная» или «Настроения». Плюс создаст свою ленту. Перемещайте карточки за точки слева. Изменения порядка сразу сохраняются на заколке.','Нажмите «По кнопке» и включите таймер. Начальный интервал — 60 секунд. Корзина рядом с таймером есть только у созданных вами лент.'],
-['Одна библиотека на все ленты','Один файл можно использовать в нескольких лентах. Булавка отмечает стартовую карточку выбранной ленты. Для каждой ленты можно выбрать свою.','Нажмите «+ Видео / фото», чтобы посмотреть ролик до и после сжатия. Попробуйте разные режимы или выберите свой файл.'],
+['Одна библиотека на все ленты','Один файл можно использовать в нескольких лентах. Булавка отмечает стартовую карточку выбранной ленты. Для каждой ленты можно выбрать свою.','Нажмите «+ Видео / фото», выберите файл и сравните размер и качество четырёх вариантов.'],
 ['Что покажет заколка?','Здесь видны активная лента, текущая и стартовая карточки. Полоса памяти показывает занятое и свободное место.','Нажмите «Следующая» для переключения на заколке. «С начала» вернёт ленту к закреплённой карточке.'],
 ['Как управлять заколкой?','В инструкции есть схемы обеих заколок и отдельные подсказки для включения и выключения. Технические функции скрыты по умолчанию.','Откройте инструкцию со схемой, затем включите режим разработчика и сравните набор настроек.']]
 const list=(name,ids,pin=null)=>({name,ids,pin,seconds:0,interval:60,selected:ids[0]})
@@ -181,7 +181,7 @@ function guide(){
  '<h4><i class="keyDot top"></i>Верхняя · выбор</h4>'+action('1 нажатие','Показать следующую карточку.')+action('3 быстрых','Сменить ленту. Ленты переключаются по кругу, включая созданные вами.')+action('Удержать 1 с','Отпустите кнопку. Карточка на экране станет стартовой для этой ленты.')+
  '<h4><i class="keyDot low"></i>Нижняя · питание и Wi-Fi</h4>'+action('3 быстрых','Включить или выключить Wi-Fi. При включении на экране появятся имя сети и пароль.')+action('Удержать 3 с','Выключить заколку.')+
  '<h4>Как включить и проверить заряд</h4>'+action('Левая','Для включения держите нижнюю кнопку три секунды.')+action('Правая','Для включения держите верхнюю кнопку три секунды.')+action('Обе сразу','Коротко нажмите обе кнопки для показа заряда.')+
- '<p class=hint>Боковая кнопка RST перезапускает заколку.</p><details><summary>Подключение и редактор</summary><p>Подключитесь к сети HairClip и откройте 192.168.4.1 в браузере телефона. Сеанс закроется через пять минут без действий.</p><p>«Отключиться» завершает сеанс и выключает Wi-Fi. «Показать сейчас» выводит одну карточку. «Просмотреть на телефоне» запускает локальный просмотр.</p><p>Видео можно проверить до сохранения. В библиотеке нажмите «+ Видео / фото», выберите ролик, режим сжатия и «Предпросмотр после сжатия».</p></details><details><summary>Ленты на заколке</summary><p>Плюс рядом с названиями создаёт ленту. Укажите в библиотеке нужную ленту, добавьте карточки. Чтобы изменить порядок, потяните за шесть точек слева или нажмите «…» и выберите «Выше» или «Ниже».</p><p>Булавка выбирает карточку при входе в ленту. Если закрепление снято, откроется первая. Настройка «По кнопке» позволяет задать общий таймер. Начальный интервал — 60 секунд. Корзина рядом с таймером удаляет созданную вами ленту. Файлы остаются в библиотеке. «Включить ленту» меняет показ на заколке.</p></details></div>')
+ '<p class=hint>Боковая кнопка RST перезапускает заколку.</p><details><summary>Подключение и редактор</summary><p>Подключитесь к сети HairClip и откройте 192.168.4.1 в браузере телефона. Сеанс закроется через пять минут без действий.</p><p>«Отключиться» завершает сеанс и выключает Wi-Fi. «Показать сейчас» выводит одну карточку. «Просмотреть на телефоне» запускает локальный просмотр.</p><p>Видео можно проверить до сохранения. В библиотеке нажмите «+ Видео / фото», выберите файл и качество. Предпросмотр обновится автоматически.</p></details><details><summary>Ленты на заколке</summary><p>Плюс рядом с названиями создаёт ленту. Укажите в библиотеке нужную ленту, добавьте карточки. Чтобы изменить порядок, потяните за шесть точек слева или нажмите «…» и выберите «Выше» или «Ниже».</p><p>Булавка выбирает карточку при входе в ленту. Если закрепление снято, откроется первая. Настройка «По кнопке» позволяет задать общий таймер. Начальный интервал — 60 секунд. Корзина рядом с таймером удаляет созданную вами ленту. Файлы остаются в библиотеке. «Включить ленту» меняет показ на заколке.</p></details></div>')
  $('pop').scrollTop=0
 }
 
@@ -274,7 +274,24 @@ function problem(message) {
   note.textContent=message;note.scrollIntoView({block:'nearest'})
  }else toast(message)
 }
-async function saveRow(card,old,progress=()=>{}) {
+$('transfer').addEventListener('cancel',e=>e.preventDefault())
+async function saveRow(card,old,notify=()=>{}) {
+ const dialog=$('transfer'),bar=$('transferBar'),value=$('transferPercent')
+ const progress=(label,p)=>{
+  $('transferStatus').textContent=label
+  const known=Number.isFinite(p)
+  value.hidden=!known
+  value.textContent=known?p+'%':''
+  if(known)bar.value=p
+  else bar.removeAttribute('value')
+  notify(label)
+ }
+ progress('Готовим карточку…')
+ dialog.showModal()
+ try{return await writeRow(card,old,progress)}
+ finally{dialog.close()}
+}
+async function writeRow(card,old,progress) {
  const result=await uploadCard(card,progress)
  const key=old?.libraryKey||'user-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
  if(result.media) {
@@ -283,8 +300,9 @@ async function saveRow(card,old,progress=()=>{}) {
   card.encodedBytes=result.studio.encodedBytes
   card.savedSignature=textSignature(card)
  }
- progress('Проверяем сохранение…')
+ progress('Сохраняем в библиотеку…')
  await put('/api/library',{key,revision:old?.revision||'',card:result})
+ progress('Проверяем сохранение…')
  const rows=await request('/api/library')
  const row=rows.find(r=>r.libraryKey===key)||rows.find(r=>result.media&&r.media===result.media)
  if(!row || (old && row.statusText!==result.statusText) || (result.media && row.media!==result.media))throw Error('Карточка не найдена при проверке. Повторите сохранение.')
@@ -374,7 +392,7 @@ function details(i){
  btn('pinPrompt('+i+')',icon('pin')+(f.pin===i?'Снять закрепление':'Закрепить в «'+esc(f.name)+'»'))+
  (styles[i]?btn('editText('+i+')',icon('pen')+' Изменить текст'):btn('renameCard('+i+')','Переименовать'))+
  btn('add('+i+',true)',f.ids.includes(i)?'Открыть в «'+esc(f.name)+'»':'Добавить в «'+esc(f.name)+'»','primary')+
- (!where.length?btn('deleteCard('+i+')','Удалить из библиотеки','clear'):'<small>Для удаления из библиотеки уберите карточку из всех лент.</small>'))
+ btn('askDeleteCard('+i+')','Удалить из библиотеки','clear','id=deleteCard'))
  if(styles[i])previewText($('playing'),cards[i]);else paint(cards[i],$('playing'))
 }
 async function renameCard(i){
@@ -387,16 +405,26 @@ async function renameCard(i){
   closePop();render();toast('Название сохранено')
  }catch(e){problem(e.message)}finally{lock(false)}
 }
+function askDeleteCard(i){
+ const where=names(i)
+ modal('Удалить карточку?',preview(i)+'<b>'+title(i)+'</b><p>Карточка будет удалена из библиотеки заколки.'+
+  (where.length?' Она также исчезнет из всех указанных лент и их закреплений.</p><b>'+where.join(' · ')+'</b>':'</p>')+
+  '<div class=row>'+btn('details('+i+')','Отмена')+btn('deleteCard('+i+')','Удалить','danger','id=confirmCardDelete')+'</div>')
+}
 async function deleteCard(i) {
- if(busy||names(i).length||!confirm('Удалить «'+data[i][0]+'» с заколки?'))return
+ if(busy)return
  const row=entries[i]
  lock(true)
  try{
-  if(row.media)await put('/api/device-media',{media:row.media},'DELETE')
-  else await put('/api/library',{key:row.libraryKey,revision:row.revision},'DELETE')
-  await loadLibrary()
-  closePop();render();toast('Карточка удалена')
- }catch(e){problem(e.message)}finally{lock(false);updateStorage()}
+  if(row.physicalOnly)await put('/api/device-media',{media:row.media},'DELETE')
+  else await put('/api/library',{key:row.libraryKey,revision:row.revision,
+   removeFromFeeds:names(i).length>0,feedRevision:revision},'DELETE')
+  closePop()
+  await initialize()
+  if(listsReady)toast('Карточка удалена из библиотеки и лент')
+ }catch(e){
+  closePop();await initialize();toast('Удаление не подтверждено. '+e.message)
+ }finally{lock(false)}
 }
 function editText(i){
  rememberText(i)
@@ -446,8 +474,9 @@ async function writeText(i){
  }catch(e){problem(e.message)}finally{lock(false);updateStorage()}
 }
 
-let previewFrame, importCard, mode=1, showingResult=false, resultsByMode=[]
-const modeNames=['Высокое качество','Баланс','Компактное','Покадровый JPEG']
+let previewFrame, importCard, mode=2, resultsByMode=[]
+const modeNames=['Оригинал','Высокое качество','Баланс','Компактное']
+const modeKeys=['original','quality','balanced','compact']
 function stopPreview(){
  ++previewRun
  cancelAnimationFrame(previewFrame)
@@ -469,13 +498,13 @@ function previewText(box,card){
 }
 function releaseImport(){
  if(importCard?.url)URL.revokeObjectURL(importCard.url)
- importCard=null
+ importCard=null;resultsByMode=[]
 }
 $('pop').addEventListener('cancel',e=>{if(busy||endingSession)e.preventDefault()})
 $('pop').addEventListener('close',()=>{if(!$('pop').open){stopPreview();releaseImport()}})
 function upload(){
  releaseImport()
- modal('Добавить в библиотеку','<p>Выберите видео до 30 секунд, GIF, фото или готовую карточку .dhc.</p><small>Перед сохранением видео можно сравнить оригинал и результат сжатия.</small>'+sourceButton())
+ modal('Добавить в библиотеку','<p>Выберите видео до 30 секунд, GIF, фото или готовую карточку .dhc.</p><small>Перед сохранением вы увидите результат и размер файла.</small>'+sourceButton())
  $('filePick').click()
 }
 function sourceButton(){
@@ -489,66 +518,54 @@ function changeSource(input){
  const packed=/\.dhc$/i.test(file.name)
  if(!video&&!gif&&!packed&&!file.type.startsWith('image/')&&!/\.(jpe?g|png|webp|heic|heif|bmp|avif)$/i.test(file.name))return problem('Не удалось распознать файл.')
  releaseImport()
- importCard={...makeCard(""),kind:video||gif||packed?'animation':'image',file,video,url:URL.createObjectURL(file),name:file.name,mediaType:packed?'mpeg1':undefined}
- resultsByMode=[];mode=1;showingResult=false
+ importCard={...makeCard(""),kind:video||gif||packed?'animation':'image',file,video,packed,url:URL.createObjectURL(file),name:file.name,mediaType:packed?'mpeg1':undefined}
+ mode=2
  movieUI()
 }
 function movieUI(){
  const c=importCard
- modal(c.video?'Сжатие видео':'Добавить в библиотеку',
-  '<div class="flex spread"><div class=fill><b class=ell>'+esc(c.name)+'</b><small>'+size(c.file.size)+'</small></div>'+sourceButton()+'</div>'+
-  (c.video?'<div class="row videoSwitch">'+btn('originalMovie()','Оригинал','','id=beforeVideo')+btn('previewMovie()','После сжатия','','id=afterVideo')+'</div>':'')+
+ modal('Добавить в библиотеку',
+  '<div class="flex spread"><div class=fill><b class=ell>'+esc(c.name)+'</b><small>Исходный файл · '+size(c.file.size)+'</small></div>'+sourceButton()+'</div>'+
   '<div class=preview id=movieStage></div><div id=videoInfo class=hint role=status></div>'+
-  (c.video?'<div class=modes>'+modeNames.map((name,i)=>btn('changeMode('+i+')',name+'<span>'+(resultsByMode[i]?size(resultsByMode[i].size):'—')+'</span>','choice '+(i===mode?'on':''),'aria-pressed="'+(i===mode)+'"')).join('')+'</div>'+
-  btn('previewMovie()',icon('play')+' Предпросмотр после сжатия','','id=checkVideo'):'')+
-  btn('saveMovie()','Сохранить в библиотеку','primary','id=addVideo')+
-  '<small>Файл обрабатывается на телефоне. Если он уже есть в библиотеке, повтор не создастся.</small>')
- if(showingResult)previewMovie();else originalMovie()
+  (c.packed?'':'<div class=modes role=group aria-label="Качество">'+modeNames.map((name,i)=>btn('changeMode('+i+')',name+'<span>'+(resultsByMode[i]?size(resultsByMode[i].size):'—')+'</span>','choice '+(i===mode?'on':''),'aria-pressed="'+(i===mode)+'"')).join('')+'</div>'+
+  '<small>«Оригинал» — максимум качества для экрана 320×170. Сохранится только выбранная версия.</small>')+
+  btn('previewMovie()','Повторить предпросмотр','','id=checkVideo hidden')+
+  btn('saveMovie()','Сохранить в библиотеку','primary','id=addVideo disabled'))
+ previewMovie()
 }
 function changeMode(n){
- if(mode===n)return
+ if(mode===n||busy)return
  delete importCard.savedMedia
  delete importCard.mediaType
  delete importCard.encodedBytes
- mode=n;movieUI()
-}
-function startStage(encoded){
- stopPreview()
- showingResult=encoded
- if(importCard.video){
-  $('beforeVideo').setAttribute('aria-pressed',!encoded)
-  $('afterVideo').setAttribute('aria-pressed',encoded)
-  $('checkVideo').hidden=encoded
-  importCard.videoMode=['quality','balanced','compact','smooth'][mode]
-  importCard.compressionTest=['A','B','C',undefined][mode]
-  importCard.abort=()=>run!==previewRun
-  if(resultsByMode[mode]) encodedFiles.set(importCard.file,{key:[importCard.videoMode,importCard.compressionTest].join('/'),blob:resultsByMode[mode]})
- }
- const run=previewRun
- $('addVideo').disabled=encoded
- $('movieStage').replaceChildren()
- $('videoInfo').textContent=''
- return run
-}
-function originalMovie(){
- const run=startStage(false)
- paint(importCard,$('movieStage'))
- const v=$('movieStage').querySelector('video')
- if(v)v.onloadedmetadata=()=>{if(run===previewRun)$('videoInfo').textContent='Оригинал · '+v.videoWidth+'×'+v.videoHeight+' · '+v.duration.toFixed(1).replace('.',',')+' с'}
+ mode=n
+ document.querySelectorAll('.modes .choice').forEach((button,i)=>{
+  button.classList.toggle('on',i===mode)
+  button.setAttribute('aria-pressed',i===mode)
+ })
+ previewMovie()
 }
 async function previewMovie(){
  if(busy)return
- const run=startStage(true),m=mode,c=importCard
- $('movieStage').innerHTML='<div class=working><b>Сжатие видео</b><progress id=encoding max=100 value=0></progress><span id=pct>0%</span></div>'
+ stopPreview()
+ const run=previewRun,m=mode,c=importCard
+ c.videoMode=modeKeys[m]
+ const job={...c,abort:()=>run!==previewRun}
+ $('addVideo').disabled=true
+ $('addVideo').textContent='Сохранить в библиотеку'
+ $('checkVideo').hidden=true
+ $('videoInfo').textContent='Готовим предпросмотр…'
+ $('movieStage').innerHTML='<div class=working><span class=spinner aria-hidden=true></span><progress id=encoding max=100 aria-label="Подготовка файла"></progress><span id=pct></span></div>'
  try{
-  const blob=resultsByMode[m]||await encodeForClip(c,p=>{if(run===previewRun){$('encoding').value=p;$('pct').textContent=p+'%'}})
+  const blob=resultsByMode[m]||await encodeForClip(job,p=>{if(run===previewRun){$('encoding').value=p;$('pct').textContent=p+'%'}})
   if(run!==previewRun)return
   resultsByMode[m]=blob
-  document.querySelector('.modes .on span').textContent=size(blob.size)
+  encodedFiles.set(c.file,{key:c.videoMode,blob})
+  if(!c.packed)document.querySelector('.modes .on span').textContent=size(blob.size)
   await paintEncoded(blob,$('movieStage'),run)
   if(run!==previewRun)return
   const fps=videoStats.get(blob)?.fps
-  $('videoInfo').textContent=modeNames[m]+' · '+size(blob.size)+' · 320×170'+(fps?' · '+Math.round(fps)+' кадр/с':'')
+  $('videoInfo').textContent='Предпросмотр · '+size(blob.size)+' · 320×170'+(fps?' · '+Math.round(fps)+' кадр/с':'')
   $('addVideo').disabled=false
  }catch(e){
   if(run!==previewRun)return
@@ -581,7 +598,7 @@ function device(){
  btn('next()','Следующая','','id=next '+(f.ids.length<2?'disabled':''))+btn('restart()','С начала','','id=restart')+
  '</div><small>'+(f.seconds?'Смена каждые '+f.seconds+' с и по кнопке.':'Смена только по кнопке.')+'</small>'+
  '<div class="block stack"><h3>При включении</h3>'+(start==null?'Нет карточек':'<div class=flex>'+thumb(start)+'<div class=fill><b class=ell>'+title(start)+'</b><small>'+(f.pin==null?'Первая карточка':'Закреплена')+' · '+esc(f.name)+'</small></div></div>')+btn('chosen=active;libraryFor()','Изменить в библиотеке')+'</div>'+
- '<div class="block stack">'+memory()+'<small>Видео MPEG до 3 МБ. Покадровый JPEG до 5 МБ.</small></div>'+
+ '<div class="block stack">'+memory()+'<small>Видео до 3 МБ. GIF до 5 МБ после обработки.</small></div>'+
  '<div class="block stack"><div class="flex spread"><h3>Питание</h3>'+tag(battery())+'</div><small>'+powerText()+'</small>'+
  '<label class="flex spread" for=light>Яркость <b id=level></b></label><input type=range id=light min=1 max=16></div>'+btn('guide()','Схема кнопок '+icon('next'))+'</div>'
  const light=$('light')

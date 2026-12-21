@@ -2,7 +2,7 @@ param([int]$Port = 8765)
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:${Port}/")
 $html = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'index.html'))
-$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=57;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
+$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=58;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
 $lastAction = [datetime]::UtcNow
 $lists = @{ normal = @(); moods = @() }
 $library = [ordered]@{}
@@ -106,7 +106,7 @@ try {
                     $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
                 }
                 'GET /api/ota' {
-                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":57,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
+                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":58,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
                 }
                 'POST /api/ota' {
                     $request.InputStream.CopyTo([IO.Stream]::Null)
@@ -162,7 +162,26 @@ try {
                         $key = [string]$data.key
                         if ([string]$library[$key].revision -ne [string]$data.revision) {
                             $response.StatusCode = 409
-                        } elseif ($request.HttpMethod -eq 'DELETE') { $library.Remove($key) }
+                        } elseif ($request.HttpMethod -eq 'DELETE') {
+                            $linked = @($book.feeds | Where-Object { $_['keys'] -contains $key })
+                            if ($linked.Count -and (!$data.removeFromFeeds -or $data.feedRevision -ne $book.revision)) {
+                                $response.StatusCode = 409
+                            } else {
+                                foreach ($lane in $linked) {
+                                    $lane['keys'] = @($lane['keys'] | Where-Object { $_ -ne $key })
+                                    if ($lane.pin -eq $key) { $lane.pin = $null }
+                                }
+                                if ($linked.Count) {
+                                    $book.revision++
+                                    $state.feedRevision = $book.revision
+                                    $active = $book.feeds[$book.active]
+                                    if ($state.displayKey -eq $key) {
+                                        $state.displayKey = if ($active.pin) { $active.pin } else { $active['keys'][0] }
+                                    }
+                                }
+                                $library.Remove($key)
+                            }
+                        }
                         else {
                             $sameMedia = $library.Values | Where-Object {
                                 ($data.card.media -and $_.media -eq $data.card.media) -or

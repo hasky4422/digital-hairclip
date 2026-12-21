@@ -64,7 +64,13 @@ button.danger{background:#a43148;color:#fff}.deleteLane{background:#fbecef;color
 .keyDot{margin-right:7px}.top{background:#a9e7de}.low{background:#ffcb92}
 .revised{outline:2px solid #388a65;outline-offset:1px;background:#e6f8ef}
 .modes{display:grid;gap:5px}.modes .choice{min-height:39px}.modes span{font-size:12px;white-space:nowrap}
-.videoSwitch{padding:3px;border-radius:12px;background:var(--soft);gap:3px}.videoSwitch button{font-size:13px;min-height:36px;padding:6px 4px}.videoSwitch button[aria-pressed=true]{background:white;color:var(--plum);box-shadow:0 1px 4px #27082a22}
+#transfer{width:min(90vw,340px);text-align:center;padding:24px}
+#transfer progress,.working progress{width:100%;accent-color:var(--plum)}
+#transfer .stack{align-items:center}#transfer small{max-width:100%}
+#transferPercent{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--plum)}
+.spinner{display:block;margin:auto;width:32px;height:32px;border:4px solid #efdbea;border-top-color:#a73779;border-radius:50%;animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
 #movieStage{background:#312438;color:white;text-align:center}
 #movieStage canvas,#movieStage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.working{width:78%;display:grid;gap:8px}.working progress{accent-color:#ffb9da}
 button.miniPlay{position:absolute;bottom:6px;right:6px;color:white;background:#211124d9;min-height:36px;font-size:13px}button[hidden]{display:none}
@@ -116,6 +122,15 @@ img[src^="data:image/png"]{image-rendering:pixelated}
 <p class="hint">Чтобы снова открыть редактор, трижды нажмите нижнюю кнопку и подключитесь к сети заколки.</p>
 </section><header id=head></header><main id=content><div id=view></div><div id=tools hidden class=stack></div></main><div id=commit></div><nav id=bottom></nav><div role=status id=message></div></section>
 <dialog id=pop></dialog></div>
+<dialog id=transfer aria-labelledby=transferStatus>
+ <div class=stack>
+  <span class=spinner aria-hidden=true></span>
+  <b id=transferStatus role=status></b>
+  <span id=transferPercent></span>
+  <progress id=transferBar max=100 aria-label="Ход сохранения"></progress>
+  <small>Оставьте страницу открытой до подтверждения записи.</small>
+ </div>
+</dialog>
 
 <div hidden id=parking><div id=settingsTools class=stack>
 <section class="wifiPage" id="wifiPage" aria-labelledby="wifiHeading">

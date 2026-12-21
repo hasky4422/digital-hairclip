@@ -8,7 +8,8 @@ async function request(path, options, timeoutMs = 6000) {
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       if (['feeds_changed','library_changed'].includes(body.error)) throw new Error('Данные изменились. Обновите страницу.');
-      if (['card_in_use','media_in_use'].includes(body.error)) throw new Error('Сначала уберите карточку из всех лент.');
+      if (['card_in_use','media_in_use'].includes(body.error)) throw new Error('Карточка используется в лентах. Проверьте список и повторите удаление.');
+      if (body.error === 'feeds_detached') throw new Error('Карточка осталась в библиотеке, но ссылки в лентах восстановить не удалось.');
       if (body.error === 'invalid_feeds') throw new Error('Проверьте названия лент и карточки. Обновите страницу.');
       if (body.error === 'library_full') throw new Error('Библиотека заполнена. Освободите место и повторите сохранение.');
       if (body.error === 'media_storage_full') throw new Error('В памяти заколки не хватает места для этого файла.');

@@ -68,7 +68,7 @@ static_assert(RawCardBytes % FrameDmaAlignment == 0);
 constexpr size_t CardMagicBytes = 4;
 constexpr size_t MaxJpegBytes = 32000;
 constexpr size_t MaxMediaBytes = 3000000;
-// DHC1 and DHB1 are read one frame or 64 KiB block at a time.
+// DHC1, DHF1 and DHB1 are read one frame or 64 KiB block at a time.
 constexpr size_t MaxStreamBytes = 5000000;
 constexpr size_t CatalogReserve = 32768;
 constexpr unsigned MaxMediaFrames = 900;
@@ -703,16 +703,69 @@ bool validBlocks(File& file) {
 }
 
 // DHM1 stores a little-endian thumbnail length, its JPEG, then a 320x170 MPEG-1 stream.
-static uint32_t movieThumbnailSize(File& file) {
+static uint32_t movieThumbnailSize(File& file, size_t limit = MaxMediaBytes) {
     uint32_t size = 0;
-    if (file.size() > MaxMediaBytes || file.read(reinterpret_cast<uint8_t*>(&size), 4) != 4 ||
+    if (file.size() > limit || file.read(reinterpret_cast<uint8_t*>(&size), 4) != 4 ||
         !size || size > MaxJpegBytes || file.size() < 8 + size + 8) return 0;
     return size;
+}
+
+// DHF1 starts with a JPEG thumbnail, followed by zlib RGB565 rectangles.
+// The first frame replaces the canvas. Subsequent rectangles may XOR against it.
+struct GifFrame {
+    uint32_t bytes;
+    uint16_t duration, delta, x, y, w, h;
+
+    bool read(File& file, bool first) {
+        if (file.read(reinterpret_cast<uint8_t*>(this), sizeof(*this)) != sizeof(*this) ||
+            duration < 20 || delta > 1 || !w || !h || x + w > DisplayWidth || y + h > DisplayHeight ||
+            (first && (delta || w != DisplayWidth || h != DisplayHeight))) return false;
+        const size_t raw = w * h * 2;
+        return bytes <= raw + 256 && bytes <= file.size() - file.position() &&
+            inflateBytes(file, bytes, reinterpret_cast<uint8_t*>(decodedFrame), raw);
+    }
+};
+static_assert(sizeof(GifFrame) == 16);
+
+static bool validGif(File& file) {
+    const uint32_t size = movieThumbnailSize(file, MaxStreamBytes);
+    if (!size || file.read(jpegBytes, size) != size || !decodeCardJpeg(jpegBytes, size, false)) return false;
+    unsigned count = 0;
+    while (file.position() < file.size()) {
+        GifFrame frame;
+        if (count >= MaxMediaFrames || !frame.read(file, count == 0)) return false;
+        ++count;
+        delay(1);
+    }
+    return count > 0;
+}
+
+static std::unique_ptr<uint16_t, decltype(&free)> gifScreen(nullptr, free);
+static uint32_t gifStart;
+
+static bool drawGifFrame() {
+    const uint32_t start = millis();
+    GifFrame f;
+    if (!f.read(playingMedia, playingMedia.position() == gifStart)) return false;
+    for (unsigned row = 0; row < f.h; ++row) {
+        uint16_t* dest = gifScreen.get() + (row + f.y) * DisplayWidth + f.x;
+        uint16_t* rect = decodedFrame + row * f.w;
+        if (f.delta) for (unsigned i = 0; i < f.w; ++i) rect[i] ^= dest[i];
+        memcpy(dest, rect, f.w * 2);
+    }
+    if (forceRedraw) {
+        display.pushImage(0, 0, DisplayWidth, DisplayHeight, gifScreen.get());
+        forceRedraw = false;
+    } else display.pushImage(f.x, f.y, f.w, f.h, decodedFrame);
+    paintPending = true;
+    nextDraw = start + f.duration;
+    return playingMedia.position() != playingMedia.size() || playingMedia.seek(gifStart);
 }
 
 bool validMedia(File& file) {
     char magic[CardMagicBytes];
     if (!file || file.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return false;
+    if (!memcmp(magic, "DHF1", 4)) return validGif(file);
     if (file.size() > MaxMediaBytes && memcmp(magic, "DHC1", 4) && memcmp(magic, "DHB1", 4)) return false;
     if (!memcmp(magic, "DHM1", 4)) {
         const uint32_t size = movieThumbnailSize(file);
@@ -828,6 +881,13 @@ bool paintMediaFrame(const char* id) {
         playingMedia = LittleFS.open(path, "r");
         char magic[CardMagicBytes];
         if (!playingMedia || playingMedia.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return false;
+        if (!memcmp(magic, "DHF1", 4)) {
+            const uint32_t thumb = movieThumbnailSize(playingMedia, MaxStreamBytes);
+            gifStart = 8 + thumb;
+            if (!thumb || !playingMedia.seek(gifStart)) return false;
+            gifScreen.reset(static_cast<uint16_t*>(ps_malloc(RawCardBytes)));
+            return gifScreen && drawGifFrame();
+        }
         if (!memcmp(magic, "DHM1", 4)) {
             const uint32_t thumb = movieThumbnailSize(playingMedia);
             if (!thumb || !playingMedia.seek(8 + thumb) || !decodedFrame) return false;
@@ -855,6 +915,7 @@ bool paintMediaFrame(const char* id) {
         if (!playingRaw && !playingBlocks && memcmp(magic, "DHC1", sizeof(magic))) return false;
         if (!playingRaw && decodedFrame) loopCache.begin(playingMedia.size());
     }
+    if (gifScreen) return drawGifFrame();
     if (scrollText.rgba) return scrollText.draw();
     if (playingRaw) {
         bool success = paintRawCard();
@@ -1059,6 +1120,7 @@ const char* batteryCardType() {
                     return !strcmp(kind, "text") ? "text" : "image";
                 return !strcmp(kind, "text") ? "moving_text" : "animation_unknown";
             }
+            if (!memcmp(magic, "DHF1", 4)) return "gif";
             if (!memcmp(magic, "DHB1", sizeof(magic)))
                 return !strcmp(kind, "text") ? "moving_text" : "animation_unknown";
             if (!memcmp(magic, "DHT1", sizeof(magic))) return "moving_text";
@@ -1290,6 +1352,7 @@ void drawScreenContents() {
     if (const char* media = confirmed["media"].as<const char*>()) {
         if (paintMediaFrame(media)) return;
         playingMedia.close();
+        gifScreen.reset();
         releaseDisplayDma();
     }
     if (confirmed.containsKey("jpeg") && readCardImage(confirmed["jpeg"].as<const char*>(), true)) return;
@@ -1490,6 +1553,7 @@ void showStatus(JsonVariantConst status) {
         presetVideo = nullptr;
     }
     playingMedia.close();
+    gifScreen.reset();
     playbackBlock.bytes.reset();
     scrollText.rgba.reset();
     confirmed.set(status);
@@ -1619,13 +1683,14 @@ void deviceCards() {
                 item["id"] = path.substring(6, 38);
                 char magic[4];
                 if (file.read(reinterpret_cast<uint8_t*>(magic), 4) == 4) {
-                    bool animation = !memcmp(magic, "DHB1", 4) || !memcmp(magic, "DHM1", 4);
+                    bool animation = !memcmp(magic, "DHF1", 4) || !memcmp(magic, "DHB1", 4) || !memcmp(magic, "DHM1", 4);
                     if (!memcmp(magic, "DHC1", 4)) {
                         uint16_t length, duration;
                         animation = mediaFrame(file, length, duration) && file.size() > 8u + length;
                     }
                     item["kind"] = animation ? "animation" : "image";
                     if (!memcmp(magic, "DHM1", 4)) item["mediaType"] = "mpeg1";
+                    if (!memcmp(magic, "DHF1", 4)) item["mediaType"] = "gif";
                 }
             }
             item["bytes"] = file.size();
@@ -1770,6 +1835,22 @@ void saveStatus() {
 constexpr auto MediaTemporary = "/media-upload.tmp";
 size_t uploadBudget = 0;
 
+static void uploadIndicator(bool start) {
+    static uint32_t lastDraw;
+    const uint32_t now = millis();
+    if (!start && now - lastDraw < 130) return;
+    lastDraw = now;
+    if (start) {
+        releaseDisplayDma();
+        display.fillScreen(TFT_BLACK);
+        display.setTextDatum(MC_DATUM);
+        display.setTextColor(TFT_WHITE, TFT_BLACK);
+        display.drawString("Receiving", 160, 65, 4);
+    }
+    for (unsigned i = 0; i < 5; ++i)
+        display.fillCircle(116 + 22 * i, 110, 6, i == now / 130 % 5 ? TFT_CYAN : TFT_DARKGREY);
+}
+
 void receiveMedia() {
     auto& upload = server.upload();
     if (upload.status == UPLOAD_FILE_START) {
@@ -1787,15 +1868,16 @@ void receiveMedia() {
             }
             incomingMedia = LittleFS.open(MediaTemporary, "w");
             if (!incomingMedia) uploadError = 507;
-            else mediaHash.begin();
+            else { mediaHash.begin(); uploadIndicator(true); }
         }
     } else if (upload.status == UPLOAD_FILE_WRITE && !uploadError) {
         uploadedBytes += upload.currentSize;
         if (uploadedBytes > MaxStreamBytes) uploadError = 413;
         else if (uploadedBytes > uploadBudget) uploadError = 507;
         else if (incomingMedia.write(upload.buf, upload.currentSize) != upload.currentSize) uploadError = 507;
-        else mediaHash.add(upload.buf, upload.currentSize);
+        else { mediaHash.add(upload.buf, upload.currentSize); uploadIndicator(false); }
     } else if (upload.status == UPLOAD_FILE_END) {
+        wakeScreen();
         incomingMedia.close();
         if (!uploadError) {
             File check = LittleFS.open(MediaTemporary, "r");
@@ -1812,6 +1894,7 @@ void receiveMedia() {
         }
         LittleFS.remove(MediaTemporary);
     } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        wakeScreen();
         incomingMedia.close();
         LittleFS.remove(MediaTemporary);
         uploadError = 400;
@@ -1840,8 +1923,8 @@ void previewMedia() {
     char magic[CardMagicBytes];
     if (!file || file.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return error(404, "not_found");
     size_t size;
-    if (!memcmp(magic, "DHM1", 4)) {
-        size = movieThumbnailSize(file);
+    if (!memcmp(magic, "DHM1", 4) || !memcmp(magic, "DHF1", 4)) {
+        size = movieThumbnailSize(file, MaxStreamBytes);
         if (!size) return error(404, "not_found");
     } else if (!memcmp(magic, "DHR1", sizeof(magic))) {
         if (file.size() <= CardMagicBytes + RawCardBytes ||
@@ -1901,9 +1984,22 @@ void libraryApi() {
     String previous = index < entries.size() ? cardRevision(entries[index]) : "";
     if (previous != (input["revision"] | "")) return error(409,"library_changed");
     String oldMedia = index < entries.size() ? mediaPath(entries[index]["media"].as<const char*>()) : "";
+    std::unique_ptr<FeedDoc> detached;
     if (server.method() == HTTP_DELETE) {
         if (index == entries.size()) return error(404,"not_found");
-        if (feedUses(key)) return error(409,"card_in_use");
+        if (!book) return error(503,"feeds_unavailable");
+        if (feedUses(key)) {
+            if (input["removeFromFeeds"] != true) return error(409,"card_in_use");
+            if (input["feedRevision"] != (*book)["revision"]) return error(409,"feeds_changed");
+            detached.reset(new FeedDoc(FeedBytes));
+            if (!detached->set(book->as<JsonVariantConst>())) return error(503,"feeds_unavailable");
+            for (auto lane : (*detached)["feeds"].as<JsonArray>()) {
+                auto keys = lane["keys"].as<JsonArray>();
+                const int position = keyIndex(keys,key.c_str());
+                if (position >= 0) keys.remove(position);
+                if (lane["pin"] == key) lane["pin"] = nullptr;
+            }
+        }
         entries.remove(index);
     } else {
         auto card = input["card"].as<JsonObject>();
@@ -1927,7 +2023,14 @@ void libraryApi() {
     // Reserve enough room for the revision returned with each row on GET.
     if (library.overflowed() || library.memoryUsage()+library.size()*64 > LibraryBytes)
         return error(507,"library_full");
-    if (!save(library,"/library.json")) return error(507,"storage_write_failed");
+    // Unlink before deleting. Even a power cut cannot leave dangling feed keys.
+    // commitFeeds swaps the old index into detached for rollback on write error.
+    const String previousDisplay = visibleKey;
+    if (detached && !commitFeeds(detached)) return error(507,"storage_write_failed");
+    if (!save(library,"/library.json")) {
+        if (detached && !commitFeeds(detached,previousDisplay)) return error(507,"feeds_detached");
+        return error(507,"storage_write_failed");
+    }
     if (book) {
         definitions->set(library.as<JsonVariantConst>());
         if (visibleKey == key) showFeedCard(key.c_str());
@@ -2749,7 +2852,7 @@ void provision() {
             File testFile = LittleFS.open(mediaPath(id.c_str()), FILE_READ);
             char magic[4];
             if (testFile && testFile.read(reinterpret_cast<uint8_t*>(magic), 4) == 4 &&
-                (!memcmp(magic,"DHM1",4) || !memcmp(magic,"DHB1",4) || !memcmp(magic,"DHC1",4))) {
+                (!memcmp(magic,"DHF1",4) || !memcmp(magic,"DHM1",4) || !memcmp(magic,"DHB1",4) || !memcmp(magic,"DHC1",4))) {
                 testFile.close();
                 DynamicJsonDocument original(DocumentBytes);
                 if (original.set(confirmed.as<JsonVariantConst>())) {

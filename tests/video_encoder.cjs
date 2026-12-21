@@ -31,8 +31,8 @@ vm.runInContext(`
     count++;
   }
   // Exercise the long skip run (> 33 macroblocks), the GOP boundary
-  // and all three initial quantizer scales on a constant frame.
-  for (const q of [2,3,4]) {
+  // and all four initial quantizer scales on a constant frame.
+  for (const q of [1,2,3,4]) {
     const enc = new HairClipMpeg();
     pixels.fill(0);
     const initial = enc.frame(pixels,0,q);
@@ -42,6 +42,9 @@ vm.runInContext(`
     if (enc.frame(pixels,120,q).length !== initial.length)
       throw new Error('Missing intra picture at GOP boundary');
   }
+  const loop = new HairClipMpeg(900);
+  const start = loop.frame(pixels,0,1);
+  if (loop.frame(pixels,120,1).length >= start.length) throw Error('Unexpected periodic keyframe');
   const rgba = new Uint8ClampedArray(8);
   JSMpeg.Renderer.Canvas2D.prototype.YCbCrToRGBA.call(
     {enabled:true,width:2,height:1},[16,235],[128],[128],rgba);

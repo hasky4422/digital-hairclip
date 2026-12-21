@@ -17,7 +17,8 @@ async function check(browser,width) {
   const base = (name,keys=[])=>({name,keys,pin:null,seconds:0,interval:60});
   let book={revision:1,active:0,feeds:[base('Основная',['img','hi']),base('Настроения',['hi'])]};
   let displayKey='img', developerMode=false, brightness=16;
-  let uploads = 0, puts = 0;
+  let uploads = 0, puts = 0, releaseUpload;
+  const holdUpload=new Promise(resolve=>{ releaseUpload=resolve });
   const disconnects = [];
   let stateReads = 0;
   page.on('pageerror',e => {console.error(e);errors.push(e.message)});
@@ -28,7 +29,7 @@ async function check(browser,width) {
     switch (url.pathname) {
       case '/api/state':
         stateReads++;
-        return reply({clipId:'test',side:'left',build:56,externalPower:true,developerMode,brightness,
+        return reply({clipId:'test',side:'left',build:58,externalPower:true,developerMode,brightness,
           displayKey,feedRevision:book.revision,storage:{totalBytes:12450000,usedBytes:5820000,uploadBytes:5000000}});
       case '/api/feeds':
         if (request.method()==='PUT') {
@@ -62,10 +63,26 @@ async function check(browser,width) {
       case '/api/media/preview': return route.fulfill({body:photo.buffer,contentType:photo.mimeType});
       case '/api/media':
         uploads++;
+        await holdUpload;
         if(puts>=3)return reply({media:'c'.repeat(32)});
         if (!files.some(f=>f.id===incoming)) files.push({id:incoming,kind:'image',bytes:5376});
         return reply({media:incoming});
       case '/api/library':
+        if(request.method()==='DELETE'){
+          const data=request.postDataJSON();
+          const i=library.findIndex(r=>r.libraryKey===data.key);
+          assert(i>=0);
+          assert.equal(library[i].revision,data.revision);
+          assert.equal(data.removeFromFeeds,true);
+          if (data.feedRevision!==book.revision) return route.fulfill({status:409,json:{error:'feeds_changed'}});
+          for(const lane of book.feeds){
+            lane.keys=lane.keys.filter(key=>key!==data.key);
+            if(lane.pin===data.key)lane.pin=null;
+          }
+          book.revision++;
+          library.splice(i,1);
+          if(displayKey===data.key)displayKey=book.feeds[book.active].keys[0];
+        }
         if (request.method()==='PUT') {
           puts++;
           if (puts===1) return route.fulfill({status:507,json:{error:'storage_write_failed'}});
@@ -100,7 +117,17 @@ async function check(browser,width) {
   await tab(2);
   await click('#uploadBtn');
   await page.setInputFiles('#filePick',photo);
-  await click('#addVideo');
+  assert.equal(await page.locator('.modes button').count(),4);
+  await page.click('.modes button:first-child');
+  await page.waitForSelector('#movieStage canvas');
+  assert.equal(await page.evaluate(()=>resultsByMode[0].slice(0,4).text()),'DHZ1');
+  assert(await page.evaluate(()=>byId('pop').scrollWidth<=byId('pop').clientWidth));
+  await page.click('#addVideo');
+  await page.waitForSelector('#transfer[open] .spinner');
+  assert(await page.isVisible('#transferBar'));
+  releaseUpload();
+  await ready();
+  assert(!await page.isVisible('#transfer'));
   assert.match(await page.innerText('#videoInfo'),/не подтверждено/);
   await click('#addVideo');
   assert.match(await page.innerText('#videoInfo'),/не найдена/);
@@ -166,6 +193,28 @@ async function check(browser,width) {
   await page.mouse.up();
   await ready();
   assert.deepEqual(book.feeds[0].keys.slice(0,2),['img','hi']);
+  book.feeds[1].pin='hi';
+  book.revision++;
+  await page.reload();
+  await ready();
+  await tab(2);
+  await page.fill('#search','Привет');
+  await click('[data-card="1"] .pic');
+  await click('#deleteCard');
+  assert.match(await page.innerText('#pop'),/Основная.*Настроения/);
+  await click('#pop .row button');
+  assert(library.some(r=>r.libraryKey==='hi'));
+  await click('#deleteCard');
+  book.revision++;
+  await click('#confirmCardDelete');
+  assert(library.some(r=>r.libraryKey==='hi'));
+  await click('[data-card="1"] .pic');
+  await click('#deleteCard');
+  await click('#confirmCardDelete');
+  assert(!library.some(r=>r.libraryKey==='hi'));
+  assert(!book.feeds.some(f=>f.keys.includes('hi')));
+  assert.equal(book.feeds[1].pin,null);
+  assert.equal(await page.locator('[data-card="1"]').count(),0);
   await tab(4);
   assert(!await page.isVisible('#developerPanel'));
   await click('#developerMode');

@@ -55,7 +55,8 @@ const HairClipMpeg = (() => {
     }
   }
   return class Encoder {
-    constructor() {
+    constructor(gop=120) {
+      this.gop=gop;
       this.decoder = new M({videoBufferSize:256*1024,decodeFirstFrame:false,streaming:true});
       this.out = new Bits();
       this.y = new Uint8Array(320*176);
@@ -98,7 +99,8 @@ const HairClipMpeg = (() => {
         let score=(u||v) ? 9*q+Math.abs(u)+Math.abs(v) : 0;
         for (let j=0;j<16 && score<best;j+=2) {
           const p=(y+j)*320+x;
-          for (let i=p;i<p+16;i+=2) {
+          // Stagger samples so vertical details on odd columns count too.
+          for (let i=p+((j>>1)&1);i<p+16;i+=2) {
             const k=i+delta;
             const pred=h && t ? (ref[k]+ref[k+1]+ref[k+320]+ref[k+321]+2)>>2 :
               h ? (ref[k]+ref[k+1]+1)>>1 : t ? (ref[k]+ref[k+320]+1)>>1 : ref[k];
@@ -139,7 +141,7 @@ const HairClipMpeg = (() => {
       transform(a,this.b); transform(this.b,a);
       if (intra) block[0]=Math.round(a[0]/8);
       // Spend more bits on low-contrast residuals in the coarser modes.
-      const lambda=q===2 ? 1.24 : q===3 ? .64 : .56;
+      const lambda=q===1 ? 1 : q===2 ? 1.24 : q===3 ? .64 : .56;
       let any=false, run=0;
       for (let i=intra?1:0;i<64;i++) {
         const j=zig[i], abs=Math.abs(a[j]);
@@ -195,7 +197,9 @@ const HairClipMpeg = (() => {
     }
 
     frame(rgba,number,q) {
-      const w=this.out, ref=this.decoder, key=number%120===0;
+      const w=this.out, ref=this.decoder, key=number%this.gop===0;
+      // Spend some of the saved periodic keyframe bytes on the initial reference.
+      if (key && q>2) q--;
       this.convert(rgba);
       w.reset();
       if (key) {
@@ -204,7 +208,7 @@ const HairClipMpeg = (() => {
         w.start(0xb8); w.put(Math.floor(number/1800),10); w.put(1,1); w.put(Math.floor(number/30)%60,6);
         w.put(0,6); w.put(1,1); w.put(0,1);
       }
-      w.start(0); w.put(number%120,10); w.put(key?1:2,3); w.put(65535,16);
+      w.start(0); w.put(number%this.gop,10); w.put(key?1:2,3); w.put(65535,16);
       if (!key) w.put(1,4);
       w.put(0,1);
       // One slice per picture. Long runs of unchanged blocks need escapes.
@@ -227,7 +231,7 @@ const HairClipMpeg = (() => {
           // A zero-motion update costs a macroblock header and a panel
           // refresh. Keep small residuals in the prediction error until
           // their combined benefit pays for updating the 16x16 block.
-          if (!intra && !this.dx && !this.dy && this.gain<(q===2 ? 80 : q===3 ? 90 : 120)) cbp=0;
+          if (!intra && !this.dx && !this.dy && this.gain<(q===1 ? 24 : q===2 ? 80 : q===3 ? 90 : 120)) cbp=0;
           if (!intra && !cbp && !this.dx && !this.dy && (x||y) && (x<304||y<160)) {
             this.dc.fill(128); px=py=0; skip++; continue;
           }
