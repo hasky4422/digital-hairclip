@@ -7,6 +7,9 @@
 #include <U8g2lib.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
+#include <esp_timer.h>
+#include "playback_power.h"
 #include <driver/rtc_io.h>
 #include <driver/gpio.h>
 #include <soc/usb_serial_jtag_reg.h>
@@ -811,7 +814,7 @@ static bool drawGifFrame() {
     if (!replay && playingMedia.position()==gifStart && !loopCache.bytes && !radio)
         loopCache.beginAnimation();
     if (!replay && !f.read(playingMedia, playingMedia.position() == gifStart)) return false;
-    if (!loopCache.rectangle(f)) return false;
+    if (!loopCache.rectangle(f,start)) return false;
     for (unsigned row = 0; row < f.h; ++row) {
         uint16_t* dest = gifScreen.get() + (row + f.y) * DisplayWidth + f.x;
         uint16_t* rect = decodedFrame + row * f.w;
@@ -930,7 +933,7 @@ bool drawJpegMotion() {
     displayChanges(jpegDamage,nullptr,dummy);
     const bool replay = loopCache.ready;
     if (replay) lastPanel.cached=1;
-    else loopCache.exchange(jpegDamage,duration);
+    else loopCache.exchange(jpegDamage,duration,started);
     if (!loopCache.advanceAnimation(playingMedia, CardMagicBytes, replay,
                                     !playingBlocks || playbackBlock.at==playbackBlock.end)) return false;
     trackPanel();
@@ -1392,7 +1395,49 @@ unsigned showBattery() {
     return millivolts;
 }
 
+struct EditorPower {
+    static constexpr int8_t Close=52; // 13 dBm in quarter-dBm units.
+    EditorSignal signal;
+    int8_t normal=0;
+    bool reduced=false;
+    uint32_t next=0;
+    void begin() {
+        *this={};
+        if (esp_wifi_get_max_tx_power(&normal)!=ESP_OK) normal=0;
+        next=millis()+1000;
+    }
+    bool set(bool low) {
+        if (normal<=Close || low==reduced) return true;
+        if (esp_wifi_set_max_tx_power(low ? Close : normal)!=ESP_OK) return false;
+        reduced=low;
+        return true;
+    }
+    void restore() {
+        signal={};
+        set(false);
+    }
+    void poll() {
+        if (normal<=Close || !due(next)) return;
+        next=millis()+1000;
+        wifi_sta_list_t stations{};
+        const int rssi=esp_wifi_ap_get_sta_list(&stations)==ESP_OK && stations.num==1 ?
+            stations.sta[0].rssi : 0;
+        set(signal.reduce(rssi,reduced));
+    }
+    bool test() {
+        int8_t low=0, restored=0;
+        const bool ok=normal>0 && set(true) && esp_wifi_get_max_tx_power(&low)==ESP_OK &&
+            low==std::min(normal,Close);
+        restore();
+        const bool back=esp_wifi_get_max_tx_power(&restored)==ESP_OK && restored==normal;
+        Serial.printf("TXTEST normal=%d low=%d restored=%d\n",normal,low,restored);
+        return ok && back;
+    }
+};
+EditorPower editorPower;
+
 void displayUpdate(int percent) {
+    if (percent==0) editorPower.restore();
     if (percent < 0) {
         wakeScreen();
         return;
@@ -1586,6 +1631,7 @@ bool editor() {
 
 void stopRadio() {
     if (!radio) return;
+    editorPower.restore();
     server.stop();
     maintenance::reset();
     WiFi.mode(WIFI_OFF);
@@ -1615,6 +1661,7 @@ void startRadio() {
         WiFi.mode(WIFI_OFF);
         return;
     }
+    editorPower.begin();
     radio = true;
     radioEnd = millis() + EditMs;
     server.begin();
@@ -1936,6 +1983,7 @@ static void uploadIndicator(bool start) {
 void receiveMedia() {
     auto& upload = server.upload();
     if (upload.status == UPLOAD_FILE_START) {
+        editorPower.restore();
         incomingMedia.close();
         uploadedMedia = "";
         uploadedBytes = 0;
@@ -2454,7 +2502,7 @@ void checkMemory() {
     Serial.printf("MEMTEST media=%s\n", samplePath.isEmpty() ? "none" : "present");
     for (unsigned cycle = 1; cycle <= 10; ++cycle) {
         startRadio();
-        bool ok = radio;
+        bool ok = radio && editorPower.test();
         {
             DynamicJsonDocument copy(DocumentBytes);
             ok = ok && save(confirmed, scratch) && readState(copy, scratch);
@@ -3495,15 +3543,30 @@ static void idleDisplay(bool gesture) {
     if (batteryVisible) waitMs = std::min(waitMs, static_cast<int32_t>(batteryUntil - now));
     else if (paintPending) waitMs = std::min(waitMs, static_cast<int32_t>(nextDraw - now));
     if (batteryLogging) waitMs = std::min(waitMs, static_cast<int32_t>(nextBatterySample - now));
-    if (waitMs < int32_t(MinimumNapMs)) {
+    static VideoNap videoNap;
+    const bool brief=waitMs<int32_t(MinimumNapMs);
+    uint32_t napUs=0;
+    if (brief && waitMs>=3 && presetVideo && paintPending && !batteryVisible &&
+        int32_t(nextDraw-now)==waitMs) {
+        // millis() truncates to the start of the tick. Recompute remaining
+        // time on the same clock, keeping subtraction safe across rollover.
+        const uint64_t us=esp_timer_get_time();
+        const int32_t left=int32_t(nextDraw-uint32_t(us/1000));
+        if (left>=3 && left<=waitMs)
+            napUs=videoNap.request(left*1000-int32_t(us%1000));
+    }
+    if (brief && !napUs) {
         delay(1);
         return;
     }
+    bool slept=false;
+    const uint32_t before=brief ? micros() : 0;
     if (gpio_wakeup_enable(GPIO_NUM_0, GPIO_INTR_LOW_LEVEL) == ESP_OK &&
         gpio_wakeup_enable(GPIO_NUM_14, GPIO_INTR_LOW_LEVEL) == ESP_OK &&
         esp_sleep_enable_gpio_wakeup() == ESP_OK &&
-        esp_sleep_enable_timer_wakeup(uint64_t(waitMs) * 1000) == ESP_OK) {
+        esp_sleep_enable_timer_wakeup(brief ? napUs : uint64_t(waitMs) * 1000) == ESP_OK) {
         if (esp_light_sleep_start() == ESP_OK) {
+            slept=true;
             ++idleSleepCount;
             idleSleepMs += millis() - now;
         }
@@ -3512,6 +3575,10 @@ static void idleDisplay(bool gesture) {
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
     gpio_wakeup_disable(GPIO_NUM_0);
     gpio_wakeup_disable(GPIO_NUM_14);
+    if (brief) {
+        videoNap.record(slept,uint32_t(micros()-before),napUs);
+        if (slept) return;
+    }
     delay(1);
 }
 
@@ -3576,7 +3643,10 @@ void loop() {
     if (radio && maintenance::busy()) radioEnd = millis() + EditMs;
     if (radio && due(radioEnd)) stopRadio();
     if (radio) {
-        if (!maintenance::busy()) maintenance::handleClient(server);
+        if (!maintenance::busy()) {
+            editorPower.poll();
+            maintenance::handleClient(server);
+        }
         if (maintenance::busy()) { delay(10); return; }
     }
     const bool learningHold = updateBatteryLearning(batteryAction || power.taps || selectButton.taps ||

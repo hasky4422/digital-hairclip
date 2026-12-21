@@ -24,6 +24,9 @@ size_t heap_caps_get_largest_free_block(int) { return largest; }
 void* ps_malloc(size_t n) { return n<=allocationLimit ? malloc(n) : nullptr; }
 unsigned getCpuFrequencyMhz() { return 160; }
 unsigned micros() { return 0; }
+uint32_t fakeMs=0;
+uint32_t millis() { return fakeMs; }
+#include "../firmware/src/playback_power.h"
 
 using Image = std::vector<uint16_t>;
 Image framebuffer(54400), panel(54400), expected(54400);
@@ -75,11 +78,12 @@ static void jpegAnimation(unsigned frames,unsigned block,bool limited) {
                 ++file.pos;
                 period=100+i;
                 d.full();
-                std::fill(framebuffer.begin(),framebuffer.end(),i+1);
+                for (unsigned j=0;j<framebuffer.size();++j) framebuffer[j]=limited ? j+i : i+1;
             } else ++cached;
             loopCache.exchange(d,period);
             assert(period==100+i && d.rows[10]==AllColumns);
-            assert(std::all_of(framebuffer.begin(),framebuffer.end(),[i](auto v){return v==i+1;}));
+            for (unsigned j=0;j<framebuffer.size();++j)
+                assert(framebuffer[j]==uint16_t(limited ? j+i : i+1));
             assert(loopCache.advanceAnimation(file,0,replay,file.pos%block==0));
             assert(loopCache.used<=loopCache.capacity && loopCache.capacity<=available-LoopCache::Reserve);
         }
@@ -104,15 +108,16 @@ static void rectangles(unsigned frames, bool limited) {
             if (!replay) {
                 assert(file.pos++==i);
                 rect={0,uint16_t(100+i),uint16_t(i%2),uint16_t(320-width),0,uint16_t(width),170};
-                std::fill_n(decodedFrame,width*170,i+1);
+                for (unsigned j=0;j<width*170;++j) decodedFrame[j]=limited ? j+i : i+1;
             }
-            assert(loopCache.rectangle(rect));
+            assert(loopCache.rectangle(rect,0));
             assert(rect.w==width && rect.h==170 && rect.x==320-width && rect.duration==100+i);
             for (unsigned y=0;y<170;++y) for (unsigned x=0;x<width;++x) {
                 unsigned j=320*y+320-width+x;
                 auto v=decodedFrame[y*width+x];
                 canvas[j]=rect.delta ? canvas[j]^v : v;
-                wanted[j]=i%2 ? wanted[j]^(i+1) : i+1;
+                uint16_t pixel=limited ? y*width+x+i : i+1;
+                wanted[j]=i%2 ? wanted[j]^pixel : pixel;
             }
             assert(canvas==wanted);
             assert(loopCache.advanceAnimation(file,0,replay,true));
@@ -160,14 +165,86 @@ static void timing() {
     assert(!replayTiming.length && !replayTiming.marked && playbackClock()==160);
 }
 
+static void packing() {
+    uint16_t row[320], packed[320], decoded[320];
+    uint32_t random=123456;
+    for (unsigned n=1;n<=320;++n) for (unsigned trial=0;trial<100;++trial) {
+        for (unsigned x=0;x<n;++x) {
+            random=random*1664525u+1013904223u;
+            row[x]=x && (random>>24)<trial*3 ? row[x-1] : uint16_t(random);
+        }
+        const unsigned words=PackedRow::pack(row,n,packed);
+        assert(words<n && (trial<86 || n<4 || words==2));
+        if (!words) continue;
+        assert(PackedRow::unpack(packed,words,decoded,n)==words);
+        assert(std::equal(row,row+n,decoded));
+        assert(!PackedRow::unpack(packed,words-1,decoded,n));
+    }
+    packed[0]=0;
+    assert(!PackedRow::unpack(packed,1,decoded,1));
+    packed[0]=0x8002;
+    assert(!PackedRow::unpack(packed,2,decoded,1));
+    // Exercise mixed raw and packed rows, non-contiguous damage, clipping
+    // of the bottom band and a tight frame deadline on the first pass.
+    for (unsigned late=0;late<2;++late) {
+        loopCache.beginAnimation();
+        Damage d;
+        d.rows[10]=0x80005;
+        for (unsigned i=0;i<framebuffer.size();++i)
+            framebuffer[i]=(i/320)%2 ? i : 0xffff;
+        const Image before=framebuffer;
+        uint16_t period=100;
+        fakeMs=late ? 95 : 1;
+        loopCache.exchange(d,period,0);
+        assert(late ? loopCache.used>=960 : loopCache.used<650);
+        loopCache.finish();
+        std::fill(framebuffer.begin(),framebuffer.end(),0);
+        d={};
+        period=0;
+        loopCache.exchange(d,period);
+        assert(period==100 && d.rows[10]==0x80005 && !loopCache.cursor);
+        for (unsigned i=0;i<framebuffer.size();++i)
+            assert(framebuffer[i]==((d.rows[i/5120]>>(i%320/16))&1 ? before[i] : 0));
+    }
+    fakeMs=0;
+    loopCache.clear();
+    puts("Verified 32000 RGB565 rows, truncation, mixed bands and deadline fallback");
+}
+
+static void powerPolicy() {
+    EditorSignal s;
+    assert(!s.reduce(-49,false) && !s.reduce(-49,false));
+    assert(!s.reduce(-60,false)); // start the three-sample window again
+    assert(!s.reduce(-55,false) && !s.reduce(-55,false) && s.reduce(-55,false));
+    assert(s.reduce(-64,true) && !s.reduce(-65,true));
+    assert(!s.reduce(0,true) && !s.reduce(-127,true) && !s.reduce(1,true));
+    VideoNap nap;
+    assert(!nap.request(2599) && nap.request(3000)==2000);
+    nap.record(true,2300,2000);
+    assert(nap.guardUs==1000);
+    nap.record(true,2800,2000);
+    assert(nap.guardUs==1200);
+    nap.record(true,3000,1800);
+    for (unsigned i=0;i<64;++i) assert(!nap.request(4000));
+    assert(!nap.request(3000) && nap.request(4000)==2400);
+    nap.record(false,0,2400);
+    assert(!nap.request(4000));
+    puts("Verified Wi-Fi hysteresis, wake-up margin and backoff");
+}
+
 int main(int argc,char** argv) {
     timing();
+    packing();
+    powerPolicy();
     available=LoopCache::Reserve;
     loopCache.beginAnimation();
     assert(!loopCache.bytes);
     available=8000000;
     largest=LoopCache::Limit;
     jpegAnimation(12,1,false);
+    jpegAnimation(120,5,false);
+    assert(loopCache.used<100000);
+    rectangles(120,false);
     jpegAnimation(40,1,true);
     jpegAnimation(40,5,true);
     rectangles(6,false);

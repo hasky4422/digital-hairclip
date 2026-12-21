@@ -65,6 +65,65 @@ static void trackPanel() {
     intervalPanel.fast += lastPanel.fast;
 }
 
+// PSRAM-only animation format. A band begins with one flag per row.
+// Only encode a row when strictly shorter. Tokens count literal RGB565
+// values or copies of one exact value, including zeros in XOR rectangles.
+struct PackedRow {
+    static constexpr uint16_t Repeat = 0x8000;
+    static unsigned pack(const uint16_t* src, unsigned width, uint16_t* dst) {
+        unsigned i=0, literal=0, out=0;
+        while (i+3<width) {
+            const uint16_t v=src[i];
+            if (src[i+1]!=v || src[i+2]!=v || src[i+3]!=v) {
+                // Sample alternate starts. Missing a run only costs space.
+                i+=2;
+                continue;
+            }
+            if (i>literal) {
+                const unsigned n=i-literal;
+                if (out+n+3>=width) return 0;
+                dst[out++]=n;
+                memcpy(dst+out,src+literal,2*n);
+                out+=n;
+            }
+            const unsigned start=i;
+            i+=4;
+            while (i<width && src[i]==v) ++i;
+            dst[out++]=Repeat | (i-start);
+            dst[out++]=v;
+            literal=i;
+        }
+        if (!out) return 0;
+        if (literal<width) {
+            const unsigned n=width-literal;
+            if (out+n+1>=width) return 0;
+            dst[out++]=n;
+            memcpy(dst+out,src+literal,2*n);
+            out+=n;
+        }
+        return out;
+    }
+    static unsigned unpack(const uint16_t* src, size_t words, uint16_t* dst, unsigned width) {
+        unsigned in=0, out=0;
+        while (out<width) {
+            if (in>=words) return 0;
+            const uint16_t token=src[in++];
+            const unsigned n=token & ~Repeat;
+            if (!n || n>width-out) return 0;
+            if (token & Repeat) {
+                if (in>=words) return 0;
+                std::fill_n(dst+out,n,src[in++]);
+            } else {
+                if (in+n>words) return 0;
+                memcpy(dst+out,src+in,n*2);
+                in+=n;
+            }
+            out+=n;
+        }
+        return in;
+    }
+};
+
 // Keep room for the editor. MPEG needs the entire loop (reference frames).
 // GIFs can resume from the file at an independent frame or block boundary.
 struct LoopCache {
@@ -75,11 +134,11 @@ struct LoopCache {
     std::unique_ptr<uint8_t, decltype(&free)> bytes{nullptr,free};
     size_t used = 0, cursor = 0;
     size_t checkpoint = 0, resumeAt = 0;
-    bool ready = false, partial = false;
+    bool ready = false, partial = false, animation = false;
     void clear() {
         bytes.reset();
         capacity = used = cursor = checkpoint = resumeAt = 0;
-        ready = partial = false;
+        ready = partial = animation = false;
     }
     void begin(size_t size) {
         clear();
@@ -87,6 +146,7 @@ struct LoopCache {
     }
     void beginAnimation() {
         clear();
+        animation = true;
         allocate(AnimationLimit);
     }
     void allocate(size_t limit) {
@@ -134,31 +194,65 @@ struct LoopCache {
         finish();
         return file.seek(partial ? resumeAt : start);
     }
+    // Only GIF/JPEG animations pay for packing. The tight MPEG path
+    // retains its original row layout. Recheck slack between bands.
+    bool pixels(size_t& pos, uint16_t* base, unsigned width, unsigned height,
+                unsigned stride, uint32_t startMs, unsigned periodMs, unsigned reserveMs) {
+        const size_t end=ready ? used : capacity;
+        for (unsigned y=0;y<height;y+=16) {
+            const unsigned rows=std::min(16u,height-y);
+            const bool attempt=!ready && periodMs>reserveMs &&
+                uint32_t(millis()-startMs)<periodMs-reserveMs;
+            const size_t header=pos;
+            uint16_t flags=0;
+            if (pos+2>end) return false;
+            if (ready) memcpy(&flags,bytes.get()+pos,2);
+            pos+=2;
+            for (unsigned r=0;r<rows;++r) {
+                uint16_t* src=base+(y+r)*stride;
+                if (flags & (1u<<r)) {
+                    const unsigned words=PackedRow::unpack(
+                        reinterpret_cast<const uint16_t*>(bytes.get()+pos),(end-pos)/2,src,width);
+                    if (!words) return false;
+                    pos+=words*2;
+                    continue;
+                }
+                static uint16_t scratch[DisplayWidth];
+                const unsigned packed=attempt ? PackedRow::pack(src,width,scratch) : 0;
+                const unsigned length=2*(packed ? packed : width);
+                if (pos+length>end) return false;
+                if (ready) memcpy(src,bytes.get()+pos,length);
+                else memcpy(bytes.get()+pos,packed ? scratch : src,length);
+                if (packed) flags |= 1u<<r;
+                pos+=length;
+            }
+            if (!ready) memcpy(bytes.get()+header,&flags,2);
+        }
+        return true;
+    }
     // DHF1 rectangles include their original delay and XOR flag.
     template <class Rect>
-    bool rectangle(Rect& rect) {
+    bool rectangle(Rect& rect, uint32_t startMs) {
         if (!bytes || (!ready && partial)) return true;
         size_t pos = ready ? cursor : used;
         if (ready) {
             if (pos + sizeof(rect) > used) return false;
             memcpy(&rect, bytes.get()+pos, sizeof(rect));
-        }
-        const size_t size = size_t(rect.w)*rect.h*2;
-        const size_t end = pos + sizeof(rect) + size;
-        if (ready) {
-            if (end > used || rect.x+rect.w > DisplayWidth || rect.y+rect.h > DisplayHeight) return false;
-            memcpy(decodedFrame, bytes.get()+pos+sizeof(rect), size);
-            cursor = end == used ? 0 : end;
-        } else if (end > capacity) {
-            overflow();
+            if (!rect.w || !rect.h || rect.x+rect.w > DisplayWidth || rect.y+rect.h > DisplayHeight) return false;
         } else {
-            memcpy(bytes.get()+pos, &rect, sizeof(rect));
-            memcpy(bytes.get()+pos+sizeof(rect), decodedFrame, size);
-            used = end;
+            if (pos+sizeof(rect)>capacity) { overflow(); return true; }
+            memcpy(bytes.get()+pos,&rect,sizeof(rect));
         }
+        pos+=sizeof(rect);
+        // Canvas composition and display transfer still follow the cache fill.
+        if (!pixels(pos,decodedFrame,rect.w,rect.h,rect.w,startMs,rect.duration,25)) {
+            if (ready) return false;
+            overflow();
+        } else if (ready) cursor = pos == used ? 0 : pos;
+        else used=pos;
         return true;
     }
-    void exchange(Damage& damage, uint16_t& period) {
+    void exchange(Damage& damage, uint16_t& period, uint32_t startMs=0) {
         if (!bytes || (!ready && partial)) return;
         size_t pos = ready ? cursor : used;
         auto copy = [&](void* field, size_t length) {
@@ -174,7 +268,11 @@ struct LoopCache {
             while (mask) {
                 const unsigned left = __builtin_ctz(mask);
                 const unsigned width = __builtin_ctz(~(mask >> left));
-                for (unsigned j=y*16; j<std::min(DisplayHeight,(y+1)*16); ++j) {
+                if (animation) {
+                    if (!pixels(pos,decodedFrame+y*16*DisplayWidth+left*16,width*16,
+                                std::min(16u,DisplayHeight-y*16),DisplayWidth,startMs,period,8))
+                        return overflow();
+                } else for (unsigned j=y*16; j<std::min(DisplayHeight,(y+1)*16); ++j) {
                     if (!copy(decodedFrame+j*DisplayWidth+left*16,width*32)) return overflow();
                 }
                 mask &= ~(((1u<<width)-1)<<left);
