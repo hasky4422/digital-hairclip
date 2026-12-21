@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG  // These tests use assert even in optimized desktop builds.
+#endif
 // Desktop verification of the same RGB565 damage masks, bands and cache
 // as the firmware. Build with C++17 and run with paths to .m1v or .dhc files.
 #include <algorithm>
@@ -47,7 +50,87 @@ static void reference(const plm_frame_t& f) {
             ((sat(l-100*cb-208*cr)>>2)<<5) | (sat(l+516*cb)>>3);
     }
 }
+// A file cursor may move only to an independent frame/block boundary.
+struct Animation {
+    size_t pos, length;
+    size_t position() const { return pos; }
+    size_t size() const { return length; }
+    bool seek(size_t offset) { pos=offset; return offset<=length; }
+};
+
+static void jpegAnimation(unsigned frames,unsigned block,bool limited) {
+    loopCache.beginAnimation();
+    Animation file{0,frames};
+    for (unsigned pass=0;pass<3;++pass) {
+        unsigned cached=0;
+        for (unsigned i=0;i<frames;++i) {
+            const bool replay=loopCache.ready;
+            Damage d;
+            uint16_t period=0;
+            if (!replay) {
+                assert(file.pos==i);
+                ++file.pos;
+                period=100+i;
+                d.full();
+                std::fill(framebuffer.begin(),framebuffer.end(),i+1);
+            } else ++cached;
+            loopCache.exchange(d,period);
+            assert(period==100+i && d.rows[10]==AllColumns);
+            assert(std::all_of(framebuffer.begin(),framebuffer.end(),[i](auto v){return v==i+1;}));
+            assert(loopCache.advanceAnimation(file,0,replay,file.pos%block==0));
+            assert(loopCache.used<=LoopCache::Limit);
+        }
+        assert(limited==loopCache.partial);
+        if (pass) {
+            assert(cached>0 && cached%block==0);
+            assert(limited ? cached<frames : cached==frames);
+        }
+    }
+}
+
+static void rectangles(unsigned frames) {
+    struct Rect { uint32_t bytes; uint16_t duration,delta,x,y,w,h; };
+    loopCache.beginAnimation();
+    Animation file{0,frames};
+    Image canvas(54400),wanted(54400);
+    for (unsigned pass=0;pass<3;++pass) {
+        for (unsigned i=0;i<frames;++i) {
+            const bool replay=loopCache.ready;
+            Rect rect{};
+            const unsigned width=i%2 ? 13 : 320;
+            if (!replay) {
+                assert(file.pos++==i);
+                rect={0,uint16_t(100+i),uint16_t(i%2),uint16_t(320-width),0,uint16_t(width),170};
+                std::fill_n(decodedFrame,width*170,i+1);
+            }
+            assert(loopCache.rectangle(rect));
+            assert(rect.w==width && rect.h==170 && rect.x==320-width && rect.duration==100+i);
+            for (unsigned y=0;y<170;++y) for (unsigned x=0;x<width;++x) {
+                unsigned j=320*y+320-width+x;
+                auto v=decodedFrame[y*width+x];
+                canvas[j]=rect.delta ? canvas[j]^v : v;
+                wanted[j]=i%2 ? wanted[j]^(i+1) : i+1;
+            }
+            assert(canvas==wanted);
+            assert(loopCache.advanceAnimation(file,0,replay,true));
+            std::fill(framebuffer.begin(),framebuffer.end(),0xffff);
+        }
+    }
+    assert(loopCache.partial==(frames>60));
+    loopCache.clear();
+}
+
 int main(int argc,char** argv) {
+    jpegAnimation(12,1,false);
+    jpegAnimation(40,1,true);
+    jpegAnimation(40,5,true);
+    rectangles(6);
+    rectangles(80);
+    radio=true;
+    loopCache.beginAnimation();
+    assert(!loopCache.bytes);
+    radio=false;
+    puts("Verified complete and partial GIF loops, block boundaries and XOR rectangles");
     assert(argc>1);
     for(int i=1;i<argc;i++) {
         FILE* file=fopen(argv[i],"rb");

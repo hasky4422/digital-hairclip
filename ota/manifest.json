@@ -1,8 +1,8 @@
 {
   "board": "lilygo-t-display-s3-library-v1",
-  "build": 58,
-  "url": "https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/58/firmware.bin",
-  "size": 1377952,
-  "sha256": "9d094132ebf4a3fd74309e56824fd016dddcf2a9239441f51fd8f18cd47cfe9e",
-  "signature": "3045022100E2AEBBBCEE6508F9423888AA581BE3E7D0F9759D653381EC7056E5DCEC3CE0330220440E7F3FB747AAE033556EDC06EBC09B07306207CB5E5AAB562367FE696CB35C"
+  "build": 59,
+  "url": "https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/59/firmware.bin",
+  "size": 1379296,
+  "sha256": "6f23ddad22085d4c563751e6ae60c587753833e87e37a30f30174ecee0b2de5f",
+  "signature": "3044022039B17715258B2DE66E672473974C20D2CCFA5FC7A116E97B4A35217D026A221702206BF6A47C474E4D209AA68EC8C4E404E74E4BC4030923C251D62524402C201AA6"
 }

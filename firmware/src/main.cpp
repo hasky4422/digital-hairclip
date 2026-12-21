@@ -623,6 +623,9 @@ struct TextStrip {
                 const uint16_t color = display.color565(blend(0), blend(1), blend(2));
                 memcpy(rgba.get() + 2 * i, &color, sizeof(color));
             }
+        } else {
+            for (unsigned y = 0; y < DisplayHeight; ++y)
+                text_motion::prepareRow(rgba.get() + 4*width*y, width);
         }
         needsBackground = true;
         return true;
@@ -643,17 +646,9 @@ struct TextStrip {
                 pixel += endX - left;
                 continue;
             }
-            for (int x = left; x < endX; ++x) {
-                const auto* b = bg + (x + y) * 3;
-                const int sx = x - offset;
-                const auto* fg = sx >= 0 && unsigned(sx) < width ? rgba.get() + (width * y + sx) * 4 : nullptr;
-                if (fg && fg[3] == 255) *pixel++ = display.color565(fg[0], fg[1], fg[2]);
-                else if (fg && fg[3]) {
-                    const unsigned alpha = fg[3];
-                    auto blend = [&](int c){ return (fg[c]*alpha + b[c]*(255-alpha) + 127)/255; };
-                    *pixel++ = display.color565(blend(0), blend(1), blend(2));
-                } else *pixel++ = background565[x + y];
-            }
+            text_motion::gradientRow(pixel, rgba.get() + width*y*4, width, left-offset,
+                                     endX-left, bg+(left+y)*3, background565+left+y);
+            pixel += endX-left;
         }
         display.pushImage(left, top, endX - left, endY - top, decodedFrame);
     }
@@ -746,20 +741,28 @@ static uint32_t gifStart;
 static bool drawGifFrame() {
     const uint32_t start = millis();
     GifFrame f;
-    if (!f.read(playingMedia, playingMedia.position() == gifStart)) return false;
+    const bool replay = loopCache.ready;
+    if (!replay && !f.read(playingMedia, playingMedia.position() == gifStart)) return false;
+    if (!loopCache.rectangle(f)) return false;
     for (unsigned row = 0; row < f.h; ++row) {
         uint16_t* dest = gifScreen.get() + (row + f.y) * DisplayWidth + f.x;
         uint16_t* rect = decodedFrame + row * f.w;
         if (f.delta) for (unsigned i = 0; i < f.w; ++i) rect[i] ^= dest[i];
         memcpy(dest, rect, f.w * 2);
     }
+    lastPanel = {};
+    lastPanel.windows = 1;
+    lastPanel.fast = getCpuFrequencyMhz() == 240;
+    lastPanel.pixels = forceRedraw ? DisplayWidth*DisplayHeight : f.w*f.h;
+    lastPanel.cached = replay;
+    trackPanel();
     if (forceRedraw) {
         display.pushImage(0, 0, DisplayWidth, DisplayHeight, gifScreen.get());
         forceRedraw = false;
     } else display.pushImage(f.x, f.y, f.w, f.h, decodedFrame);
     paintPending = true;
     nextDraw = start + f.duration;
-    return playingMedia.position() != playingMedia.size() || playingMedia.seek(gifStart);
+    return loopCache.advanceAnimation(playingMedia, gifStart, replay, true);
 }
 
 bool validMedia(File& file) {
@@ -824,7 +827,7 @@ bool paintRawCard() {
     return true;
 }
 
-// The first loop of short JPEG/GIF animations builds the same bounded
+// The first pass through JPEG/GIF frames builds the same bounded
 // RGB cache as MPEG. For longer files playback remains block-streamed.
 bool drawJpegMotion() {
     const uint32_t start=micros(), started=millis();
@@ -841,6 +844,8 @@ bool drawJpegMotion() {
         uint16_t length;
         if (!mediaFrame(playingMedia,length,duration)) return false;
         animated=playingMedia.size()>8u+length;
+        if (animated && forceRedraw && !loopCache.bytes && playingMedia.position()==CardMagicBytes+4)
+            loopCache.beginAnimation();
         if (playingMedia.read(jpegBytes,length)!=length) return false;
         readDone=micros();
         if (!decodeCardJpeg(jpegBytes,length,true,animated)) return false;
@@ -849,15 +854,11 @@ bool drawJpegMotion() {
     const uint32_t decoded=micros();
     uint32_t dummy=0;
     displayChanges(jpegDamage,nullptr,dummy);
-    if (loopCache.ready) lastPanel.cached=1;
-    else {
-        loopCache.exchange(jpegDamage,duration);
-        if (playingMedia.position()==playingMedia.size() &&
-            (!playingBlocks || playbackBlock.at==playbackBlock.end)) {
-            loopCache.finish();
-            if (!playingMedia.seek(CardMagicBytes)) return false;
-        }
-    }
+    const bool replay = loopCache.ready;
+    if (replay) lastPanel.cached=1;
+    else loopCache.exchange(jpegDamage,duration);
+    if (!loopCache.advanceAnimation(playingMedia, CardMagicBytes, replay,
+                                    !playingBlocks || playbackBlock.at==playbackBlock.end)) return false;
     trackPanel();
     const uint32_t done=micros();
     if (batteryLogging) {
@@ -886,6 +887,7 @@ bool paintMediaFrame(const char* id) {
             gifStart = 8 + thumb;
             if (!thumb || !playingMedia.seek(gifStart)) return false;
             gifScreen.reset(static_cast<uint16_t*>(ps_malloc(RawCardBytes)));
+            if (gifScreen) loopCache.beginAnimation();
             return gifScreen && drawGifFrame();
         }
         if (!memcmp(magic, "DHM1", 4)) {
@@ -913,7 +915,7 @@ bool paintMediaFrame(const char* id) {
         playingBlocks = !memcmp(magic, "DHB1", sizeof(magic));
         playbackBlock.at = playbackBlock.end = 0;
         if (!playingRaw && !playingBlocks && memcmp(magic, "DHC1", sizeof(magic))) return false;
-        if (!playingRaw && decodedFrame) loopCache.begin(playingMedia.size());
+        if (playingBlocks && decodedFrame) loopCache.beginAnimation();
     }
     if (gifScreen) return drawGifFrame();
     if (scrollText.rgba) return scrollText.draw();
@@ -2852,27 +2854,35 @@ void provision() {
             File testFile = LittleFS.open(mediaPath(id.c_str()), FILE_READ);
             char magic[4];
             if (testFile && testFile.read(reinterpret_cast<uint8_t*>(magic), 4) == 4 &&
-                (!memcmp(magic,"DHF1",4) || !memcmp(magic,"DHM1",4) || !memcmp(magic,"DHB1",4) || !memcmp(magic,"DHC1",4))) {
+                (!memcmp(magic,"DHF1",4) || !memcmp(magic,"DHM1",4) || !memcmp(magic,"DHB1",4) ||
+                 !memcmp(magic,"DHC1",4) || !memcmp(magic,"DHT1",4))) {
                 testFile.close();
                 DynamicJsonDocument original(DocumentBytes);
                 if (original.set(confirmed.as<JsonVariantConst>())) {
                     StaticJsonDocument<192> test;
                     test["media"] = id;
                     showStatus(test.as<JsonVariantConst>());
-                    unsigned frames=0, pixels=0, skipped=0;
+                    unsigned frames=0, pixels=0, skipped=0, cached=0;
+                    uint32_t cachedUs=0, normalUs=0;
                     const uint32_t started=millis();
                     while (millis()-started<24000) {
                         setDisplayCpuSpeed(presetCpuMHz ? presetCpuMHz : movieMHz);
                         paintPending=false;
+                        lastPanel = {};
+                        const uint32_t before = micros();
                         if (!paintMediaFrame(id.c_str()) || !paintPending) break;
+                        (lastPanel.cached ? cachedUs : normalUs) += micros()-before;
+                        cached += lastPanel.cached;
                         ++frames;
                         pixels+=lastPanel.pixels;
                         skipped+=lastPanel.skipped;
                         while (!due(nextDraw) && millis()-started<24000) delay(1);
                         delay(1);
                     }
-                    Serial.printf("VIDCARD frames=%u ms=%lu pixels=%u skipped=%u\n", frames,
-                        static_cast<unsigned long>(millis()-started),pixels,skipped);
+                    Serial.printf("VIDCARD frames=%u ms=%lu pixels=%u skipped=%u cached=%u "
+                                  "normal_us=%u cached_us=%u cache_bytes=%u\n", frames,
+                        static_cast<unsigned long>(millis()-started),pixels,skipped,cached,
+                        unsigned(normalUs),unsigned(cachedUs),unsigned(loopCache.used));
                     showStatus(original.as<JsonVariantConst>());
                 }
             }

@@ -30,29 +30,88 @@ static void trackPanel() {
     intervalPanel.fast += lastPanel.fast;
 }
 
-// Bound memory and keep room for the web server. A partial loop is never
-// replayed. Cache only the changed RGB565 runs, including a full first frame.
+// Keep room for the editor. MPEG needs the entire loop (reference frames).
+// GIFs can resume from the file at an independent frame or block boundary.
 struct LoopCache {
     static constexpr size_t Limit = 3 * 1024 * 1024;
     std::unique_ptr<uint8_t, decltype(&free)> bytes{nullptr,free};
     size_t used = 0, cursor = 0;
-    bool ready = false;
+    size_t checkpoint = 0, resumeAt = 0;
+    bool ready = false, partial = false;
     void clear() {
-        bytes.reset(); used = cursor = 0; ready = false;
+        bytes.reset();
+        used = cursor = checkpoint = resumeAt = 0;
+        ready = partial = false;
     }
     void begin(size_t size) {
         clear();
-        if (partialVideo && size <= 180000 && !radio &&
+        if (size <= 180000) allocate();
+    }
+    void beginAnimation() {
+        clear();
+        allocate();
+    }
+    void allocate() {
+        if (partialVideo && !radio &&
             heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > Limit + 1800000)
             bytes.reset(static_cast<uint8_t*>(ps_malloc(Limit)));
+    }
+    void commitAnimationFrame(size_t nextOffset) {
+        if (!bytes || partial || ready) return;
+        checkpoint = used;
+        resumeAt = nextOffset;
+    }
+    void overflow() {
+        if (!checkpoint || ready) return clear();
+        used = checkpoint;
+        partial = true;
     }
     void finish() {
         if (!bytes || !used) return;
         ready = true;
         cursor = 0;
     }
+    // A cached prefix is followed by normal decoding of the remaining
+    // frames. The file is already positioned at the first uncached block.
+    template <class FileType>
+    bool advanceAnimation(FileType& file, size_t start, bool replay, bool boundary) {
+        if (replay) {
+            if (!cursor && partial) ready = false;
+            return true;
+        }
+        if (!boundary) return true;
+        const size_t next = file.position();
+        commitAnimationFrame(next);
+        if (next != file.size()) return true;
+        finish();
+        return file.seek(partial ? resumeAt : start);
+    }
+    // DHF1 rectangles include their original delay and XOR flag.
+    template <class Rect>
+    bool rectangle(Rect& rect) {
+        if (!bytes || (!ready && partial)) return true;
+        size_t pos = ready ? cursor : used;
+        if (ready) {
+            if (pos + sizeof(rect) > used) return false;
+            memcpy(&rect, bytes.get()+pos, sizeof(rect));
+        }
+        const size_t size = size_t(rect.w)*rect.h*2;
+        const size_t end = pos + sizeof(rect) + size;
+        if (ready) {
+            if (end > used || rect.x+rect.w > DisplayWidth || rect.y+rect.h > DisplayHeight) return false;
+            memcpy(decodedFrame, bytes.get()+pos+sizeof(rect), size);
+            cursor = end == used ? 0 : end;
+        } else if (end > Limit) {
+            overflow();
+        } else {
+            memcpy(bytes.get()+pos, &rect, sizeof(rect));
+            memcpy(bytes.get()+pos+sizeof(rect), decodedFrame, size);
+            used = end;
+        }
+        return true;
+    }
     void exchange(Damage& damage, uint16_t& period) {
-        if (!bytes) return;
+        if (!bytes || (!ready && partial)) return;
         size_t pos = ready ? cursor : used;
         auto copy = [&](void* field, size_t length) {
             if (pos + length > (ready ? used : Limit)) return false;
@@ -61,14 +120,14 @@ struct LoopCache {
             pos += length;
             return true;
         };
-        if (!copy(&period,sizeof(period)) || !copy(&damage,sizeof(damage))) return clear();
+        if (!copy(&period,sizeof(period)) || !copy(&damage,sizeof(damage))) return overflow();
         for (unsigned y=0;y<11;++y) {
             unsigned mask = damage.rows[y];
             while (mask) {
                 const unsigned left = __builtin_ctz(mask);
                 const unsigned width = __builtin_ctz(~(mask >> left));
                 for (unsigned j=y*16; j<std::min(DisplayHeight,(y+1)*16); ++j) {
-                    if (!copy(decodedFrame+j*DisplayWidth+left*16,width*32)) return clear();
+                    if (!copy(decodedFrame+j*DisplayWidth+left*16,width*32)) return overflow();
                 }
                 mask &= ~(((1u<<width)-1)<<left);
             }

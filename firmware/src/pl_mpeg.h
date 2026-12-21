@@ -3172,6 +3172,22 @@ void plm_video_decode_slice(plm_video_t *self, int slice) {
 	);
 }
 
+// In a P picture the skipped blocks have zero motion and no residual.
+// Copy a row of neighbours together, preserving all padded reference pixels.
+static inline void plm_copy_skipped_row(plm_plane_t *dst, const plm_plane_t *src,
+		int col, int row, int count, int block) {
+	int stride = dst->width;
+	int at = (row * stride + col) * block;
+	int bytes = count * block;
+	if (bytes == stride) {
+		memcpy(dst->data + at, src->data + at, bytes * block);
+		return;
+	}
+	for (int y = 0; y < block; y++, at += stride) {
+		memcpy(dst->data + at, src->data + at, bytes);
+	}
+}
+
 void plm_video_decode_macroblock(plm_video_t *self) {
 	// Decode increment
 	int increment = 0;
@@ -3218,9 +3234,24 @@ void plm_video_decode_macroblock(plm_video_t *self) {
 			self->mb_row = self->macroblock_address / self->mb_width;
 			self->mb_col = self->macroblock_address % self->mb_width;
 
-			plm_mark_unchanged(self);
-			plm_video_predict_macroblock(self);
-			increment--;
+			if (self->picture_type == PLM_VIDEO_PICTURE_TYPE_PREDICTIVE &&
+				self->mb_width == 20 && self->mb_height == 11 &&
+				(unsigned)self->macroblock_address < 220 && increment > 2) {
+				int x = self->mb_col, y = self->mb_row;
+				int n = increment - 1 < 20 - x ? increment - 1 : 20 - x;
+				plm_frame_t *src = &self->frame_forward, *dst = &self->frame_current;
+				plm_copy_skipped_row(&dst->y, &src->y, x, y, n, 16);
+				plm_copy_skipped_row(&dst->cr, &src->cr, x, y, n, 8);
+				plm_copy_skipped_row(&dst->cb, &src->cb, x, y, n, 8);
+				self->unchanged[y] |= ((1u << n) - 1) << x;
+				self->macroblock_address += n - 1;
+				increment -= n;
+			}
+			else {
+				plm_mark_unchanged(self);
+				plm_video_predict_macroblock(self);
+				increment--;
+			}
 		}
 		self->macroblock_address++;
 	}
