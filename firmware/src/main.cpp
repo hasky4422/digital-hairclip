@@ -418,12 +418,13 @@ unsigned drawJpegBlock(JDEC*, void* bitmap, JRECT* rect) {
 
 unsigned validateJpegBlock(JDEC*, void*, JRECT*) { return 1; }
 
-bool decodeCardJpeg(const uint8_t* bytes, size_t size, bool paint, bool motion = false) {
+bool decodeCardJpeg(const uint8_t* bytes, size_t size, bool paint, bool motion = false, bool thumbnail = false) {
     JpegInput input{bytes, size, 0};
     alignas(4) static uint8_t workspace[4096];
     JDEC decoder;
     if (jd_prepare(&decoder, readJpeg, workspace, sizeof(workspace), &input) != JDR_OK ||
-        decoder.width != DisplayWidth || decoder.height != DisplayHeight) return false;
+        decoder.width != (thumbnail ? DisplayWidth/2 : DisplayWidth) ||
+        decoder.height != (thumbnail ? DisplayHeight/2 : DisplayHeight) || (thumbnail && paint)) return false;
     jpegDamage = {};
     compareJpeg=motion && partialVideo && !forceRedraw;
     if (!compareJpeg) jpegDamage.full();
@@ -711,6 +712,65 @@ static uint32_t movieThumbnailSize(File& file, size_t limit = MaxMediaBytes) {
     return size;
 }
 
+// DHM2 keeps a half-size JPEG and a uint32 raw length (0 = uncompressed)
+// before the MPEG stream. Read zlib input incrementally so a 3 MB stream
+// only needs one large allocation, even while another card is displayed.
+static bool movieCard(const char* magic) {
+    return !memcmp(magic,"DHM1",4) || !memcmp(magic,"DHM2",4);
+}
+
+static bool movieHeader(const uint8_t* header) {
+    return !memcmp(header, "\x00\x00\x01\xb3", 4) &&
+        ((header[4] << 4) | (header[5] >> 4)) == DisplayWidth &&
+        (((header[5] & 15) << 8) | header[6]) == DisplayHeight;
+}
+
+static bool inflateMovie(File& file, uint8_t* out, size_t size) {
+    std::unique_ptr<tinfl_decompressor, decltype(&free)> inflater(
+        static_cast<tinfl_decompressor*>(ps_malloc(sizeof(tinfl_decompressor))), free);
+    if (!inflater) return false;
+    tinfl_init(inflater.get());
+    size_t written = 0;
+    // JPEG decoding has finished before this scratch buffer is reused.
+    while (file.position() < file.size()) {
+        const size_t n = std::min<size_t>(sizeof(jpegBytes),file.size() - file.position());
+        if (file.read(jpegBytes,n) != n) return false;
+        const bool more = file.position() < file.size();
+        size_t consumed = n, produced = size - written;
+        auto result = tinfl_decompress(inflater.get(),jpegBytes,&consumed,out,out+written,&produced,
+            TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF |
+            (more ? TINFL_FLAG_HAS_MORE_INPUT : 0));
+        written += produced;
+        if (consumed != n) return false;
+        if (result == TINFL_STATUS_DONE) return !more && written == size;
+        if (result != TINFL_STATUS_NEEDS_MORE_INPUT || !more) return false;
+        yield();
+    }
+    return false;
+}
+
+// Call with the cursor immediately after the JPEG.
+static bool cardMovieData(File& file, bool v2, uint8_t** output = nullptr, size_t* length = nullptr) {
+    uint32_t raw = 0;
+    if (v2 && file.read(reinterpret_cast<uint8_t*>(&raw),4) != 4) return false;
+    const size_t stored = file.size() - file.position();
+    const size_t size = raw ? raw : stored;
+    if (size < 12 || size > MaxMediaBytes || !stored || (raw && stored >= raw)) return false;
+    if (!output && !raw) {
+        uint8_t header[8];
+        return file.read(header,8) == 8 && movieHeader(header);
+    }
+    std::unique_ptr<uint8_t, decltype(&free)> bytes(static_cast<uint8_t*>(ps_malloc(size)),free);
+    if (!bytes) return false;
+    if (raw ? !inflateMovie(file,bytes.get(),size) : file.read(bytes.get(),size) != size) return false;
+    if (!movieHeader(bytes.get())) return false;
+    if (output) {
+        *output = bytes.release();
+        *length = size;
+    }
+    return true;
+}
+
 // DHF1 starts with a JPEG thumbnail, followed by zlib RGB565 rectangles.
 // The first frame replaces the canvas. Subsequent rectangles may XOR against it.
 struct GifFrame {
@@ -778,13 +838,11 @@ bool validMedia(File& file) {
     if (!file || file.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return false;
     if (!memcmp(magic, "DHF1", 4)) return validGif(file);
     if (file.size() > MaxMediaBytes && memcmp(magic, "DHC1", 4) && memcmp(magic, "DHB1", 4)) return false;
-    if (!memcmp(magic, "DHM1", 4)) {
+    if (movieCard(magic)) {
         const uint32_t size = movieThumbnailSize(file);
-        uint8_t header[8];
-        return size && file.read(jpegBytes, size) == size && decodeCardJpeg(jpegBytes, size, false) &&
-            file.read(header, 8) == 8 && !memcmp(header, "\x00\x00\x01\xb3", 4) &&
-            ((header[4] << 4) | (header[5] >> 4)) == DisplayWidth &&
-            (((header[5] & 15) << 8) | header[6]) == DisplayHeight;
+        const bool v2 = magic[3] == '2';
+        return size && file.read(jpegBytes, size) == size &&
+            decodeCardJpeg(jpegBytes, size, false, false, v2) && cardMovieData(file, v2);
     }
     if (!memcmp(magic, "DHR1", sizeof(magic))) {
         if (file.size() <= CardMagicBytes + RawCardBytes ||
@@ -905,13 +963,12 @@ bool paintMediaFrame(const char* id) {
             gifScreen.reset(static_cast<uint16_t*>(ps_malloc(RawCardBytes)));
             return gifScreen && drawGifFrame();
         }
-        if (!memcmp(magic, "DHM1", 4)) {
+        if (movieCard(magic)) {
             const uint32_t thumb = movieThumbnailSize(playingMedia);
             if (!thumb || !playingMedia.seek(8 + thumb) || !decodedFrame) return false;
-            const size_t size = playingMedia.size() - playingMedia.position();
-            auto* bytes = static_cast<uint8_t*>(ps_malloc(size));
-            if (!bytes) return false;
-            if (playingMedia.read(bytes, size) != size) { free(bytes); return false; }
+            size_t size = 0;
+            uint8_t* bytes = nullptr;
+            if (!cardMovieData(playingMedia,magic[3] == '2',&bytes,&size)) return false;
             playingMedia.close();
             if (!openMovie(bytes, size)) return false;
             return drawMovieFrame(batteryLogging ? &playbackInterval.movie : profile);
@@ -1708,13 +1765,13 @@ void deviceCards() {
                 item["id"] = path.substring(6, 38);
                 char magic[4];
                 if (file.read(reinterpret_cast<uint8_t*>(magic), 4) == 4) {
-                    bool animation = !memcmp(magic, "DHF1", 4) || !memcmp(magic, "DHB1", 4) || !memcmp(magic, "DHM1", 4);
+                    bool animation = !memcmp(magic, "DHF1", 4) || !memcmp(magic, "DHB1", 4) || movieCard(magic);
                     if (!memcmp(magic, "DHC1", 4)) {
                         uint16_t length, duration;
                         animation = mediaFrame(file, length, duration) && file.size() > 8u + length;
                     }
                     item["kind"] = animation ? "animation" : "image";
-                    if (!memcmp(magic, "DHM1", 4)) item["mediaType"] = "mpeg1";
+                    if (movieCard(magic)) item["mediaType"] = "mpeg1";
                     if (!memcmp(magic, "DHF1", 4)) item["mediaType"] = "gif";
                 }
             }
@@ -1948,7 +2005,7 @@ void previewMedia() {
     char magic[CardMagicBytes];
     if (!file || file.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return error(404, "not_found");
     size_t size;
-    if (!memcmp(magic, "DHM1", 4) || !memcmp(magic, "DHF1", 4)) {
+    if (movieCard(magic) || !memcmp(magic, "DHF1", 4)) {
         size = movieThumbnailSize(file, MaxStreamBytes);
         if (!size) return error(404, "not_found");
     } else if (!memcmp(magic, "DHR1", sizeof(magic))) {
@@ -2878,7 +2935,7 @@ void provision() {
             File testFile = LittleFS.open(mediaPath(id.c_str()), FILE_READ);
             char magic[4];
             if (testFile && testFile.read(reinterpret_cast<uint8_t*>(magic), 4) == 4 &&
-                (!memcmp(magic,"DHF1",4) || !memcmp(magic,"DHM1",4) || !memcmp(magic,"DHB1",4) ||
+                (!memcmp(magic,"DHF1",4) || movieCard(magic) || !memcmp(magic,"DHB1",4) ||
                  !memcmp(magic,"DHC1",4) || !memcmp(magic,"DHT1",4))) {
                 testFile.close();
                 DynamicJsonDocument original(DocumentBytes);
@@ -2891,7 +2948,7 @@ void provision() {
                     unsigned fast=0, late=0, repeats=0, repeatLate=0, repeatFast=0;
                     // Compare one full, warmed-up pass without anticipation to
                     // the immediately following pass with it on the same stream.
-                    const bool compare = paired && !memcmp(magic,"DHM1",4);
+                    const bool compare = paired && movieCard(magic);
                     const unsigned limitMs = compare ? 100000 : 24000;
                     unsigned passLate=0, passFast=0, passUs=0, passPixels=0;
                     const uint32_t started=millis();

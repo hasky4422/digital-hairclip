@@ -59,5 +59,46 @@ const {chromium} = require('playwright-core');
     }
     await page.evaluate(()=>stopSavedPreview());
     console.log('GIF preview loop, RGB565 rectangles, timing, four profiles and budget ok');
+    const movie=await page.evaluate(async()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=160; canvas.height=85;
+      const thumb=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.55));
+      const jpeg=new Uint8Array(await thumb.arrayBuffer());
+      const encoder=new HairClipMpeg(900), chunks=[];
+      const pixels=new Uint8ClampedArray(320*170*4);
+      for (let i=0;i<90;i++) {
+        if (i%15===0) pixels.fill((i*5)&255);
+        chunks.push(encoder.frame(pixels,i,1));
+      }
+      chunks.push(new Uint8Array([0,0,1,183]));
+      const original=new Blob(chunks);
+      const ref=new Uint8Array(await original.arrayBuffer());
+      const legacyThumb=document.createElement('canvas');
+      legacyThumb.width=320;legacyThumb.height=170;
+      const oldJpeg=await new Promise(resolve=>legacyThumb.toBlob(resolve,'image/jpeg'));
+      const legacy=new Blob(['DHM1',new Uint32Array([oldJpeg.size]),oldJpeg,original]);
+      const packed=await videoCard(jpeg,chunks,true,3000000);
+      const plain=await videoCard(jpeg,chunks,false,3000000);
+      const formats=[];
+      for (const file of [legacy,packed,plain]){
+        await checkMovie(file);
+        const bytes=await movieStream(new Uint8Array(await file.arrayBuffer()));
+        formats.push([await file.slice(0,4).text(),videoStats.get(file).frames,
+          ref.length===bytes.length && ref.every((v,i)=>v===bytes[i])]);
+      }
+      const fails=async fn=>{try{await fn();return false}catch{return true}};
+      const rejected=await Promise.all([
+        fails(()=>videoCard(jpeg,chunks,true,packed.size-1)),
+        fails(()=>checkMovie(packed.slice(0,-1))),
+        fails(()=>checkMovie(new Blob([packed.slice(0,8+jpeg.length),new Uint32Array([3000001]),packed.slice(12+jpeg.length)])))
+      ]);
+      await paintEncoded(packed,document.getElementById('stage'),previewRun);
+      return {formats,rejected,smaller:packed.size<plain.size};
+    });
+    assert.deepEqual(movie.formats,[['DHM1',90,true],['DHM2',90,true],['DHM2',90,true]]);
+    assert(movie.smaller && movie.rejected.every(Boolean));
+    await page.waitForFunction(()=>document.querySelector('#stage .presetMovie')?.width===320);
+    await page.evaluate(()=>stopSavedPreview());
+    console.log('Legacy and new video, preview, lossless repacking and invalid sizes ok');
   } finally { await browser.close() }
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -221,11 +221,7 @@ function playPresetPreview(card, stage, localFile) {
       if (!response.ok) throw new Error();
     }
     let bytes = new Uint8Array(await response.arrayBuffer());
-    if (packed) {
-      const header = new DataView(bytes.buffer);
-      if (header.getUint32(0) !== 0x44484d31) throw new Error();
-      bytes = bytes.subarray(8 + header.getUint32(4, true));
-    }
+    if (packed) bytes=await movieStream(bytes);
     if (controller.signal.aborted) return;
     decoder = new JSMpeg.Decoder.MPEG1Video({videoBufferSize:bytes.length, decodeFirstFrame:false});
     decoder.connect(new JSMpeg.Renderer.Canvas2D({canvas}));
@@ -291,7 +287,7 @@ let previewRun = 0;
 async function paintEncoded(file, target, run) {
   const format = await file.slice(0,4).text();
   if (run !== previewRun) return;
-  if (format === 'DHM1') return playPresetPreview({},target,file);
+  if (format === 'DHM1' || format === 'DHM2') return playPresetPreview({},target,file);
   if (format === 'DHC1' || format === 'DHB1' || format === 'DHF1') return playSavedPreview('',target,file);
   if (format !== 'DHR1' && format !== 'DHZ1') throw new Error('Формат предпросмотра недоступен.');
   let pixels;
@@ -449,17 +445,48 @@ const videoLimit = card => card.kind === 'animation' && !card.video && !card.loo
 const encodedFiles = new WeakMap();
 const videoStats = new WeakMap();
 
+// DHM1 contains a full JPEG + MPEG. DHM2 has a 160x85 JPEG, then
+// the decoded MPEG length (zero for raw) and one raw or zlib stream.
+async function movieStream(bytes) {
+  const invalid=()=>{throw new Error('Нужна карточка DHM1 или DHM2 с видео MPEG-1 320×170 до 3 МБ.')};
+  if (bytes.length<24 || bytes.length>MaxCardBytes) invalid();
+  const header=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+  const magic=header.getUint32(0),thumb=header.getUint32(4,true);
+  let start=8+thumb;
+  if (![0x44484d31,0x44484d32].includes(magic) || thumb<4 || thumb>32000 ||
+      start+12>bytes.length || header.getUint16(8)!==0xffd8) invalid();
+  let size=0;
+  if (magic===0x44484d32) {
+    size=header.getUint32(start,true);
+    start+=4;
+  }
+  if (!size) return bytes.subarray(start);
+  if (size>MaxCardBytes || size<=bytes.length-start) invalid();
+  if (typeof DecompressionStream!=='function') throw Error('Браузер не поддерживает распаковку этого видео.');
+  const reader=new Blob([bytes.subarray(start)]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  const result=new Uint8Array(size);
+  let offset=0;
+  for (;;) {
+    const {done,value}=await reader.read();
+    if (done) break;
+    if (offset+value.length>size) {await reader.cancel();invalid()}
+    result.set(value,offset);
+    offset+=value.length;
+  }
+  if (offset!==size) invalid();
+  return result;
+}
+
 async function checkMovie(file) {
-  const invalid = () => { throw new Error('Нужна карточка DHM1 с видео MPEG-1 320×170 до 3 МБ.'); };
+  const invalid = () => { throw new Error('Нужна карточка с видео MPEG-1 320×170 до 3 МБ.'); };
   if (file.size < 24 || file.size > MaxCardBytes) invalid();
-  const data = new DataView(await file.arrayBuffer());
-  const start = 8+data.getUint32(4,true);
-  if (data.getUint32(0)!==0x44484d31 || start < 12 || start>32008 || start+8>file.size ||
-      data.getUint16(8)!==0xffd8 || data.getUint32(start)!==0x1b3 ||
-      (data.getUint32(start+4)>>>8)!==((320<<12)|170)) invalid();
-  const fps = JSMpeg.Decoder.MPEG1Video.PICTURE_RATE[data.getUint8(start+7)&15];
+  const bytes=await movieStream(new Uint8Array(await file.arrayBuffer()));
+  const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+  if (bytes.length<12 || data.getUint32(0)!==0x1b3 ||
+      (data.getUint32(4)>>>8)!==((320<<12)|170)) invalid();
+  const fps = JSMpeg.Decoder.MPEG1Video.PICTURE_RATE[data.getUint8(7)&15];
   let frames=0;
-  for (let i=start;i+8<=file.size;i++) {
+  for (let i=0;i+8<=bytes.length;i++) {
     const code=data.getUint32(i);
     if (code===0x1b3 && (data.getUint32(i+4)>>>8)!==((320<<12)|170)) invalid();
     if (code!==0x100) continue;
@@ -573,6 +600,69 @@ class GifRectangles {
   }
 }
 
+// Check a rotating grid of display pixels after the encoder has decoded
+// the frame. Use the same integer YCbCr conversion and bit depth as the TFT.
+function displayError(rgba,decoder,frame) {
+  let error=0,n=0;
+  for (let y=(frame>>2)&3;y<170;y+=4) {
+    for (let x=frame&3;x<320;x+=4) {
+      const i=y*320+x,c=(y>>1)*160+(x>>1);
+      const cb=decoder.forwardCb[c]-128,cr=decoder.forwardCr[c]-128;
+      const l=298*(decoder.forwardY[i]-16)+128;
+      const r=(Math.min(255,Math.max(0,(l+409*cr)>>8))&248)-(rgba[4*i]&248);
+      const g=(Math.min(255,Math.max(0,(l-100*cb-208*cr)>>8))&252)-(rgba[4*i+1]&252);
+      const b=(Math.min(255,Math.max(0,(l+516*cb)>>8))&248)-(rgba[4*i+2]&248);
+      error+=r*r+g*g+b*b;
+      n++;
+    }
+  }
+  return error/(3*n);
+}
+
+class VideoRate {
+  constructor(mode,limit,frames) {
+    this.mode=mode;
+    this.q=this.base=({original:1,quality:1,balanced:3,compact:6})[mode]||3;
+    this.limit=limit;
+    this.frames=frames;
+    this.error=0;
+    this.pressure=0;
+  }
+  update(rgba,decoder,i,used) {
+    if (this.mode==='original') return;
+    this.error+=displayError(rgba,decoder,i);
+    if ((i+1)%15) return;
+    const rms=Math.sqrt(this.error/15);
+    this.error=0;
+    const pace=used/this.limit-(i+1)/this.frames;
+    if (pace>.035) this.pressure=Math.min(16-this.base,this.pressure+1);
+    else if (pace<-.025 && this.pressure) this.pressure--;
+    // Half-second windows avoid changing quality on every single frame.
+    // Increase detail for difficult scenes only when there's space to spare.
+    let step=0;
+    if (this.mode==='balanced') {
+      if (rms<3.5) step=1;
+      else if (rms>6.5 && pace<-.08) step=-1;
+    } else if (this.mode==='compact') {
+      if (rms<4.2) step=1;
+      else if (rms>8 && pace<-.08) step=-1;
+    }
+    this.q=this.base+(this.pressure || step);
+  }
+}
+
+async function videoCard(thumb,chunks,pack,limit) {
+  const stream=new Blob(chunks);
+  const compressed=pack ? await deflate(stream) : null;
+  const payload=compressed && compressed.size<stream.size ? compressed : stream;
+  const header=new DataView(new ArrayBuffer(4)), length=new DataView(new ArrayBuffer(4));
+  header.setUint32(0,thumb.length,true);
+  length.setUint32(0,payload===stream ? 0 : stream.size,true);
+  const result=new Blob(['DHM2',header,thumb,length,payload],{type:'application/octet-stream'});
+  if (result.size>limit) throw Error('Видео не помещается. Выберите более сильное сжатие или сократите ролик.');
+  return result;
+}
+
 async function encodeScreenCard(card, budget = videoLimit(card), progress) {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
@@ -594,9 +684,9 @@ async function encodeScreenCard(card, budget = videoLimit(card), progress) {
     card.loop || (card.kind === 'text' && card.motion !== 'none'));
   const frameBudget = pack ? Math.min(MaxCardBytes * 4, Math.max(budget * 4, MaxCardBytes)) : budget;
 
-  function encodeJpeg(qualities, limit = 32000) {
+  function encodeJpeg(qualities, limit = 32000, source = canvas) {
     for (const quality of qualities) {
-      const data = canvas.toDataURL('image/jpeg', quality);
+      const data = source.toDataURL('image/jpeg', quality);
       const jpeg = data.startsWith('data:image/jpeg;') ? data.split(',')[1] : '';
       if (!jpeg || jpeg.length > 4 * Math.ceil(limit / 3)) continue;
       const bytes = Uint8Array.from(atob(jpeg), char => char.charCodeAt(0));
@@ -783,35 +873,31 @@ async function encodeScreenCard(card, budget = videoLimit(card), progress) {
       }
       // Playback always starts at frame zero. A loop needs just one keyframe.
       const target = Math.max(1,Math.min(MaxCardFrames, Math.round(video.duration*30)));
-      const encoder = new HairClipMpeg(MaxCardFrames);
-      const initial = {original:1,quality:2,balanced:3,compact:4}[mode] || 3;
       const limit = Math.min(MaxCardBytes,budget);
-      let used = 12, q = initial;
-      const chunks = ['DHM1'];
+      const encoder = new HairClipMpeg(MaxCardFrames,mode==='quality');
+      const rate = new VideoRate(mode,limit,target);
+      let used = 4, thumb;
+      const chunks = [];
       for (let i=0;i<target;i++) {
         if (card.abort?.()) throw new Error('Отменено');
         await seek((i+.5)*video.duration/target);
         paintMedia(video,video.videoWidth,video.videoHeight);
         if (!i) {
-          const thumb = encodeJpeg([.65,.5,.35,.2]);
-          const header = new DataView(new ArrayBuffer(4));
-          header.setUint32(0,thumb.length,true);
-          chunks.push(header,thumb);
-          used+=thumb.length;
+          const small=document.createElement('canvas');
+          small.width=160;small.height=85;
+          small.getContext('2d').drawImage(canvas,0,0,160,85);
+          thumb=encodeJpeg([.55,.4,.25],32000,small);
         }
-        const bytes = encoder.frame(context.getImageData(0,0,320,170).data,i,q);
+        const rgba=context.getImageData(0,0,320,170).data;
+        const bytes=encoder.frame(rgba,i,rate.q);
         used+=bytes.length;
-        if (used>limit) throw new Error('Видео не помещается. Выберите более сильное сжатие или сократите ролик.');
+        if (used>MaxCardBytes) throw new Error('Видео не помещается. Выберите более сильное сжатие или сократите ролик.');
         chunks.push(bytes);
-        if (initial>1 && i%15===14) {
-          const pace=used/limit-(i+1)/target;
-          if (pace>.035 && q<16) q++;
-          else if (pace<-.025 && q>initial) q--;
-        }
-        if (progress && i%8===0) progress(Math.round(100*(i+1)/target));
+        rate.update(rgba,encoder.decoder,i,used+12+thumb.length);
+        if (progress && i%8===0) progress(Math.round(98*(i+1)/target));
       }
       chunks.push(new Uint8Array([0,0,1,183]));
-      const movie=new Blob(chunks,{type:'application/octet-stream'});
+      const movie=await videoCard(thumb,chunks,pack,limit);
       videoStats.set(movie,{mpeg:true,frames:target,ms:target*1000/30,fps:30});
       return movie;
     } finally {

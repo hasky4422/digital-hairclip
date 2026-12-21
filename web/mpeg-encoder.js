@@ -55,7 +55,8 @@ const HairClipMpeg = (() => {
     }
   }
   return class Encoder {
-    constructor(gop=120) {
+    constructor(gop=120, trimResiduals=false) {
+      this.trimResiduals=trimResiduals;
       this.gop=gop;
       this.decoder = new M({videoBufferSize:256*1024,decodeFirstFrame:false,streaming:true});
       this.out = new Bits();
@@ -141,7 +142,7 @@ const HairClipMpeg = (() => {
       transform(a,this.b); transform(this.b,a);
       if (intra) block[0]=Math.round(a[0]/8);
       // Spend more bits on low-contrast residuals in the coarser modes.
-      const lambda=q===1 ? 1 : q===2 ? 1.24 : q===3 ? .64 : .56;
+      const lambda=q===1 ? (this.trimResiduals ? 3 : 1) : q===2 ? 1.24 : q===3 ? .64 : .56;
       let any=false, run=0;
       for (let i=intra?1:0;i<64;i++) {
         const j=zig[i], abs=Math.abs(a[j]);
@@ -231,7 +232,7 @@ const HairClipMpeg = (() => {
           // A zero-motion update costs a macroblock header and a panel
           // refresh. Keep small residuals in the prediction error until
           // their combined benefit pays for updating the 16x16 block.
-          if (!intra && !this.dx && !this.dy && this.gain<(q===1 ? 24 : q===2 ? 80 : q===3 ? 90 : 120)) cbp=0;
+          if (!intra && !this.dx && !this.dy && this.gain<(q===1 ? (this.trimResiduals ? 150 : 24) : q===2 ? 80 : q===3 ? 90 : 120)) cbp=0;
           if (!intra && !cbp && !this.dx && !this.dy && (x||y) && (x<304||y<160)) {
             this.dc.fill(128); px=py=0; skip++; continue;
           }

@@ -31,8 +31,8 @@ vm.runInContext(`
     count++;
   }
   // Exercise the long skip run (> 33 macroblocks), the GOP boundary
-  // and all four initial quantizer scales on a constant frame.
-  for (const q of [1,2,3,4]) {
+  // and all quantizer scales used by the presets on a constant frame.
+  for (const q of [1,2,3,4,5,6,7]) {
     const enc = new HairClipMpeg();
     pixels.fill(0);
     const initial = enc.frame(pixels,0,q);

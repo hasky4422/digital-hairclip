@@ -2,7 +2,7 @@ param([int]$Port = 8765)
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:${Port}/")
 $html = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'index.html'))
-$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=60;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
+$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=61;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
 $lastAction = [datetime]::UtcNow
 $lists = @{ normal = @(); moods = @() }
 $library = [ordered]@{}
@@ -106,7 +106,7 @@ try {
                     $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
                 }
                 'GET /api/ota' {
-                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":60,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
+                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":61,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
                 }
                 'POST /api/ota' {
                     $request.InputStream.CopyTo([IO.Stream]::Null)

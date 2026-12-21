@@ -1,18 +1,29 @@
-"""Benchmark a local HairClip DHM1 or raw 320x170 MPEG-1 clip via USB RAM."""
+"""Benchmark a local HairClip DHM1, DHM2 or raw 320x170 MPEG-1 clip via USB RAM."""
 import argparse
 import hashlib
 from pathlib import Path
 import re
 import time
+import zlib
 
 import serial
 
 
 def read_movie(path):
     data = path.read_bytes()
-    if data.startswith(b"DHM1"):
+    if data.startswith((b"DHM1", b"DHM2")):
+        v2 = data.startswith(b"DHM2")
         offset = 8 + int.from_bytes(data[4:8], "little")
         data = data[offset:]
+        if v2:
+            size, data = int.from_bytes(data[:4], "little"), data[4:]
+            if size:
+                if not len(data) < size <= 3000000:
+                    raise ValueError("Invalid MPEG size")
+                stream = zlib.decompressobj()
+                data = stream.decompress(data, size + 1)
+                if len(data) != size or not stream.eof or stream.unused_data:
+                    raise ValueError("Invalid compressed MPEG")
     if not data.startswith(bytes.fromhex("000001b31400aa")) or len(data) > 3000000:
         raise ValueError(f"{path.name}: expected 320x170 MPEG-1 up to 3 MB")
     frames = data.split(b"\0\0\1\0")[1:]

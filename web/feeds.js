@@ -528,7 +528,7 @@ function movieUI(){
   '<div class="flex spread"><div class=fill><b class=ell>'+esc(c.name)+'</b><small>Исходный файл · '+size(c.file.size)+'</small></div>'+sourceButton()+'</div>'+
   '<div class=preview id=movieStage></div><div id=videoInfo class=hint role=status></div>'+
   (c.packed?'':'<div class=modes role=group aria-label="Качество">'+modeNames.map((name,i)=>btn('changeMode('+i+')',name+'<span>'+(resultsByMode[i]?size(resultsByMode[i].size):'—')+'</span>','choice '+(i===mode?'on':''),'aria-pressed="'+(i===mode)+'"')).join('')+'</div>'+
-  '<small>«Оригинал» — максимум качества для экрана 320×170. Сохранится только выбранная версия.</small>')+
+  '<small id=profileHint>«Оригинал» — максимум качества для экрана 320×170. Сохранится только выбранная версия.</small>')+
   btn('previewMovie()','Повторить предпросмотр','','id=checkVideo hidden')+
   btn('saveMovie()','Сохранить в библиотеку','primary','id=addVideo disabled'))
  previewMovie()
@@ -550,6 +550,12 @@ async function previewMovie(){
  stopPreview()
  const run=previewRun,m=mode,c=importCard
  c.videoMode=modeKeys[m]
+ if(c.video&&!c.packed)$('profileHint').textContent=[
+  'Максимальное качество для 320×170. После перекодирования файл может быть больше исходника.',
+  'Сохраняет мелкие детали, экономит место на почти неподвижных участках.',
+  'Подбирает сжатие по деталям и цветам кадра. Подходит для большинства роликов.',
+  'Сильнее сжимает видео. На сложных сценах возможна потеря мелких деталей.'
+ ][m]+' Сохранится одна версия.'
  const job={...c,abort:()=>run!==previewRun}
  $('addVideo').disabled=true
  $('addVideo').textContent='Сохранить в библиотеку'
