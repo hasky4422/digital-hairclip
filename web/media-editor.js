@@ -289,11 +289,12 @@ async function paintEncoded(file, target, run) {
   if (run !== previewRun) return;
   if (format === 'DHM1' || format === 'DHM2') return playPresetPreview({},target,file);
   if (format === 'DHC1' || format === 'DHB1' || format === 'DHF1') return playSavedPreview('',target,file);
-  if (format !== 'DHR1' && format !== 'DHZ1') throw new Error('Формат предпросмотра недоступен.');
+  if (!['DHR1','DHZ1','DHZ2','DHP1'].includes(format)) throw new Error('Формат предпросмотра недоступен.');
   let pixels;
-  if (format === 'DHZ1') {
+  if (format !== 'DHR1') {
     const length = new DataView(await file.slice(4,8).arrayBuffer()).getUint32(0,true);
     pixels = await new Response(file.slice(8,8+length).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+    if (format==='DHP1') pixels=predictPhoto(new Uint16Array(320*170),new Uint8Array(pixels)).buffer;
   } else pixels = await file.slice(4,4+320*170*2).arrayBuffer();
   if (run !== previewRun) return;
   const canvas = document.createElement('canvas');
@@ -548,6 +549,35 @@ async function packAnimation(parts) {
   return new Blob(blocks, {type: 'application/octet-stream'});
 }
 
+// DHP1 uses the median edge predictor in each RGB565 channel. Colours tend
+// to change together, so encode only the red/blue deviation from green.
+function predictPhoto(words,packed) {
+  const n=320*170;
+  function predict(l,u,d) {
+    return Math.max(Math.min(l,u),Math.min(Math.max(l,u),l+u-d));
+  }
+  const decode=!!packed;
+  if (!decode) packed=new Uint8Array(n*3);
+  if (packed.length!==3*n) throw Error('Неверный размер фотографии.');
+  for (let i=0;i<n;i++) {
+    const l=i%320 ? words[i-1] : 0, u=i>=320 ? words[i-320] : 0;
+    const d=i>=320 && i%320 ? words[i-321] : 0;
+    const red=predict(l>>11,u>>11,d>>11);
+    const green=predict((l>>5)&63,(u>>5)&63,(d>>5)&63);
+    const blue=predict(l&31,u&31,d&31);
+    const g=decode ? (packed[i]+green)&63 : (words[i]>>5)&63;
+    const shift=Math.trunc((g-green)/2);
+    if (decode) {
+      words[i]=((red+shift+packed[n+i])&31)<<11 | g<<5 | ((blue+shift+packed[2*n+i])&31);
+    } else {
+      packed[i]=(g-green)&63;
+      packed[n+i]=((words[i]>>11)-red-shift)&31;
+      packed[2*n+i]=((words[i]&31)-blue-shift)&31;
+    }
+  }
+  return decode ? words : packed;
+}
+
 function rgb565(rgba) {
   const words = new Uint16Array(320 * 170);
   for (let i=0,p=0;i<words.length;i++,p+=4)
@@ -670,7 +700,7 @@ async function encodeScreenCard(card, budget = videoLimit(card), progress) {
   // Read back every resized frame. Keep the same rasterizer from the first
   // frame so switching quality cannot change lossless pixels or their file ID.
   const context = canvas.getContext('2d', {willReadFrequently:true});
-  if (card.file && card.mediaType==='mpeg1') {
+  if (card.file && card.packed) {
     await checkMovie(card.file);
     return card.file;
   }
@@ -706,7 +736,17 @@ async function encodeScreenCard(card, budget = videoLimit(card), progress) {
     for (const level of profile.levels) {
       const candidate = encodeJpeg([level], Infinity);
       if (candidate.length > limit) break;
-      if (closeEnough(rgba, await decodedPixels(candidate), profile.rms, profile.local)) return candidate;
+      if (closeEnough(rgba, await decodedPixels(candidate), profile.rms, profile.local)) {
+        if (card.kind!=='image') return candidate;
+        // Refine stills between presets, with the same per-block error ceiling.
+        let smallest=candidate;
+        for (let q=level-.03;q>=level-.10;q-=.03) {
+          const test=encodeJpeg([q],Infinity);
+          if (!closeEnough(rgba,await decodedPixels(test),profile.rms,profile.local)) break;
+          if (test.length<smallest.length) smallest=test;
+        }
+        return smallest;
+      }
       best = candidate;
     }
     return allowFallback ? best : null;
@@ -773,25 +813,33 @@ async function encodeScreenCard(card, budget = videoLimit(card), progress) {
   async function stillCard() {
     const rgba = context.getImageData(0, 0, 320, 170).data;
     const pixels = rgb565(rgba);
-    const preview = encodeJpeg([0.65, 0.45, 0.25, 0.13]);
-    let compactStill;
-    if (card.kind === 'image' && profile) {
-      const jpeg = await chooseJpeg(rgba,Math.min(32000,budget-8),mode==='compact');
-      if (jpeg) compactStill = new Blob(['DHC1', new Uint16Array([jpeg.length,100]), jpeg], {type:'application/octet-stream'});
+    let result;
+    const offer=blob=>{
+      if (blob.size<=budget && (!result || blob.size<result.size)) result=blob;
+    };
+    if (card.kind==='image' && profile) {
+      const jpeg=await chooseJpeg(rgba,Math.min(32000,budget-8),mode==='compact');
+      if (jpeg) offer(new Blob(['DHC1',new Uint16Array([jpeg.length,100]),jpeg],{type:'application/octet-stream'}));
     }
-    if (typeof CompressionStream === 'function') {
-      const compressed = await deflate(pixels);
-      if (compressed.size + 4 < pixels.byteLength && compressed.size + preview.length + 8 <= budget) {
-        const header = new DataView(new ArrayBuffer(4));
-        header.setUint32(0, compressed.size, true);
-        if (compactStill && compactStill.size < compressed.size + preview.length + 8) return compactStill;
-        return new Blob(['DHZ1', header, compressed, preview], { type: 'application/octet-stream' });
+    if (typeof CompressionStream==='function' && typeof DecompressionStream==='function') {
+      const small=document.createElement('canvas');
+      small.width=160;small.height=85;
+      small.getContext('2d').drawImage(canvas,0,0,160,85);
+      const thumb=encodeJpeg([.55,.4,.25],32000,small);
+      const raw=await deflate(pixels);
+      const predicted=await deflate(predictPhoto(pixels));
+      const compressed=predicted.size<raw.size ? predicted : raw;
+      if (compressed.size<pixels.byteLength) {
+        offer(new Blob([compressed===raw?'DHZ2':'DHP1',new Uint32Array([compressed.size]),compressed,thumb],
+          {type:'application/octet-stream'}));
       }
     }
-    if (compactStill && compactStill.size < pixels.byteLength + preview.length + 4) return compactStill;
-    if (pixels.byteLength + preview.length + 4 > budget)
-      throw new Error('Для фото не хватает места. Выберите более сильное сжатие или освободите память.');
-    return new Blob(['DHR1', pixels, preview], { type: 'application/octet-stream' });
+    if (!result && pixels.byteLength+4<budget) {
+      const preview=encodeJpeg([.65,.45,.25,.13]);
+      offer(new Blob(['DHR1',pixels,preview],{type:'application/octet-stream'}));
+    }
+    if (!result) throw Error('Для фото не хватает места. Выберите более сильное сжатие или освободите память.');
+    return result;
   }
 
   function paintMedia(source, width, height, smoothing = true) {
@@ -999,7 +1047,7 @@ async function encodeForClip(card, progress) {
   return media;
 }
 
-async function uploadCard(card, progress = toast) {
+async function uploadCard(card, progress = toast, preview = false) {
   const statusText = card.kind === 'text' ? card.text.trim() : '';
   const studio = studioSettings(card);
   if (card.kind === 'animation' && studio.pin) return { statusText, preset: studio.pin, studio };
@@ -1008,7 +1056,7 @@ async function uploadCard(card, progress = toast) {
   }
   if (card.kind === 'text' && !statusText) throw new Error('Текст не заполнен.');
   if (new TextEncoder().encode(statusText).length > 120) throw new Error('Максимум 120 байт текста.');
-  if (card.savedMedia && (card.kind !== 'text' || card.savedSignature === textSignature(card))) {
+  if (!preview && card.savedMedia && (card.kind !== 'text' || card.savedSignature === textSignature(card))) {
     return { statusText, media: card.savedMedia, studio };
   }
   const media = await encodeForClip(card, percent => {
@@ -1021,7 +1069,7 @@ async function uploadCard(card, progress = toast) {
   const result=await new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();
     xhr.open('POST','/api/media');
-    xhr.setRequestHeader('X-HairClip-Media','DHC1');
+    xhr.setRequestHeader('X-HairClip-Media',preview?'preview':'DHC1');
     xhr.timeout=150000;
     xhr.responseType='json';
     xhr.upload.onprogress=e=>progress(label,e.lengthComputable ? Math.floor(e.loaded*100/e.total) : undefined);
@@ -1036,7 +1084,7 @@ async function uploadCard(card, progress = toast) {
   });
   studio.encodedBytes = media.size;
   if (videoStats.get(media)?.mpeg) studio.mediaType='mpeg1';
-  return { statusText, media: result.media, studio };
+  return { statusText, media: result.media, studio, ...(preview?{token:result.token}:{}) };
 }
 
 function studioSettings(card) {

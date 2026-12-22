@@ -7,6 +7,8 @@ async function request(path, options, timeoutMs = 6000) {
     const response = await fetch(path, { ...options, cache: 'no-store', signal: controller.signal });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
+      if (body.error === 'preview_failed') throw new Error('Не удалось открыть предпросмотр на заколке.');
+      if (body.error === 'preview_expired') throw new Error('Предпросмотр завершён.',{cause:'preview_expired'});
       if (['feeds_changed','library_changed'].includes(body.error)) throw new Error('Данные изменились. Обновите страницу.');
       if (['card_in_use','media_in_use'].includes(body.error)) throw new Error('Карточка используется в лентах. Проверьте список и повторите удаление.');
       if (body.error === 'feeds_detached') throw new Error('Карточка осталась в библиотеке, но ссылки в лентах восстановить не удалось.');

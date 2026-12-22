@@ -12,6 +12,23 @@ const {chromium} = require('playwright-core');
     for (const name of ['mpeg-preview','mpeg-encoder','gif-decoder','media-editor'])
       await page.addScriptTag({path:path.join(__dirname,'../web',name+'.js')});
 
+    const photo=await page.evaluate(async()=>{
+      const pixels=Uint16Array.from({length:320*170},(_,i)=>(i*17119)^(i>>4));
+      const packed=predictPhoto(pixels);
+      const restored=predictPhoto(new Uint16Array(pixels.length),packed);
+      const stage=document.getElementById('stage');
+      for(const [format,bytes] of [['DHP1',packed],['DHZ2',pixels],['DHZ1',pixels]]){
+        const data=await deflate(bytes);
+        await paintEncoded(new Blob([format,new Uint32Array([data.size]),data]),stage,previewRun);
+        const ctx=stage.querySelector('canvas').getContext('2d');
+        const screen=rgb565(ctx.getImageData(0,0,320,170).data);
+        stage.replaceChildren();
+        if(!pixels.every((word,i)=>word===screen[i]&&word===restored[i]))return format;
+      }
+      return 'ok';
+    });
+    assert.equal(photo,'ok');
+
     const output=await page.evaluate(async()=>{
       // 320x170 canvas. One red pixel at (12,15) turns black for two frames.
       const frame=(bit,delay)=>[33,249,4,4,delay,0,0,0,44,12,0,15,0,1,0,1,0,0,

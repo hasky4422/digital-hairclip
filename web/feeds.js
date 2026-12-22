@@ -189,8 +189,9 @@ let tab = 0, chosen = 0, active = 0, live, query = '', filter = 'Все', toastT
 let state = {}, revision, busy = false, listsReady = false, syncing = false, until = 0
 let feeds = [], library = []
 const data = [], images = [], styles = [], entries = [], cards = [], keyIds = new Map()
+const spareIds=[]
 const idFor = key => {
- if (!keyIds.has(key)) keyIds.set(key, keyIds.size)
+ if (!keyIds.has(key)) keyIds.set(key, spareIds.pop()??entries.length)
  return keyIds.get(key)
 }
 const keyOf = i => entries[i]?.libraryKey
@@ -244,6 +245,13 @@ async function loadLibrary() {
   library.push(defineCard({libraryKey:'file-'+id,media:id,statusText:'',physicalOnly:true,
    studio:{kind:file.kind||'image',mediaType:file.mediaType}},file))
  }
+ const known=new Set(rows.map(row=>row.libraryKey))
+ for(const i of library)known.add(entries[i].libraryKey)
+ for(const [key,i] of keyIds)if(!known.has(key)){
+  keyIds.delete(key)
+  for(const list of [cards,entries,images,data,styles])list[i]=null
+  spareIds.push(i)
+ }
  library.sort((i,j)=>Number(!!styles[i])-Number(!!styles[j]))
 }
 function readBook(book) {
@@ -275,7 +283,63 @@ function problem(message) {
  }else toast(message)
 }
 $('transfer').addEventListener('cancel',e=>e.preventDefault())
-async function saveRow(card,old,notify=()=>{}) {
+let devicePreview=null, closingPreview=Promise.resolve()
+function showButton(action,disabled=false){
+ return btn(action,icon('play')+' Показать на заколке','','id=showClip'+(disabled?' disabled':''))+
+  '<small id=showResult role=status hidden></small>'
+}
+function displayResult(message){
+ const note=$('showResult')
+ if(note){note.hidden=!message;note.textContent=message}
+}
+function discardDraft(){
+ if(!devicePreview)return closingPreview
+ const {token}=devicePreview
+ devicePreview=null
+ if($('showClip'))$('showClip').innerHTML=icon('play')+' Показать на заколке'
+ displayResult('')
+ // A delayed request can only end its own preview. Wi-Fi shutdown also
+ // cleans up if the browser closes before this request reaches the board.
+ closingPreview=request('/api/show',{method:'DELETE',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({token})})
+   .then(()=>true,()=>false)
+ return closingPreview
+}
+window.addEventListener('pagehide',discardDraft)
+async function showLibraryCard(i){
+ if(busy)return
+ lock(true)
+ try{
+  displayResult('Включаем карточку…')
+  const row=entries[i]
+  const result=await put('/api/show',{key:row.libraryKey,media:row.physicalOnly?row.media:undefined})
+  if(result.key!==row.libraryKey)throw Error('Показ не подтверждён.')
+  live=i;syncLive()
+  displayResult('На экране заколки. Ленты и закрепления сохранены.')
+ }catch(e){displayResult(e.message)}finally{lock(false)}
+}
+async function showDraft(){
+ if(busy||$('showClip').disabled)return
+ lock(true)
+ try{
+  if(devicePreview){
+   const ok=await discardDraft()
+   displayResult(ok?'Предпросмотр завершён.':'Не удалось подтвердить завершение показа.')
+   return
+  }
+  const card=$('words')?textState():importCard
+  await closingPreview
+  const result=await withTransfer(progress=>uploadCard(card,progress,true))
+  const {token,...row}=result
+  if(!token)throw Error('Заколка не подтвердила предпросмотр.')
+  devicePreview={token,row}
+  $('showClip').textContent='Завершить показ'
+  displayResult('На заколке временно. В библиотеку пока не сохранено.')
+ }catch(e){displayResult(e.message)}finally{lock(false);updateStorage()}
+}
+async function saveRow(card,old,notify=()=>{}){
+ return withTransfer(progress=>writeRow(card,old,progress),notify)
+}
+async function withTransfer(run,notify=()=>{}) {
  const dialog=$('transfer'),bar=$('transferBar'),value=$('transferPercent')
  const progress=(label,p)=>{
   $('transferStatus').textContent=label
@@ -288,11 +352,23 @@ async function saveRow(card,old,notify=()=>{}) {
  }
  progress('Готовим карточку…')
  dialog.showModal()
- try{return await writeRow(card,old,progress)}
+ try{return await run(progress)}
  finally{dialog.close()}
 }
 async function writeRow(card,old,progress) {
- const result=await uploadCard(card,progress)
+ let result
+ if(devicePreview){
+  const draft=devicePreview
+  const saved=await put('/api/show',{promote:draft.token}).catch(error=>{
+   if(error.cause!=='preview_expired')throw error
+   return null
+  })
+  devicePreview=null
+  $('showClip').innerHTML=icon('play')+' Показать на заколке'
+  displayResult('')
+  if(saved?.media===draft.row.media)result=draft.row
+ }
+ if(!result)result=await uploadCard(card,progress)
  const key=old?.libraryKey||'user-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
  if(result.media) {
   card.savedMedia=result.media
@@ -389,6 +465,7 @@ function play(pos){
 function details(i){
  const f=feedNow(),where=names(i)
  modal(title(i),'<div id=playing class=preview></div><small>'+data[i][1]+' · '+data[i][2]+'</small><p>Используется в лентах<br><b>'+(where.join(', ')||'Пока нигде')+'</b></p>'+
+ showButton('showLibraryCard('+i+')')+
  btn('pinPrompt('+i+')',icon('pin')+(f.pin===i?'Снять закрепление':'Закрепить в «'+esc(f.name)+'»'))+
  (styles[i]?btn('editText('+i+')',icon('pen')+' Изменить текст'):btn('renameCard('+i+')','Переименовать'))+
  btn('add('+i+',true)',f.ids.includes(i)?'Открыть в «'+esc(f.name)+'»':'Добавить в «'+esc(f.name)+'»','primary')+
@@ -437,6 +514,7 @@ function editText(i){
  '<div class=row><label>Фон<input type=color id=firstColor value="'+colorHex(card.color)+'"></label><label id=secondGroup>Градиент<input type=color id=secondColor value="'+colorHex(card.second)+'"></label><label>Текст<input type=color id=ink value="'+colorHex(card.ink,'#302332')+'"></label></div>'+
  '<label class=flex><input type=checkbox id=autoInk '+(!card.ink?'checked':'')+'>Автоцвет текста</label>'+
  '<small>'+(where.length?'Изменится во всех лентах со ссылкой на карточку · '+where.join(', '):'Сохранится в общей библиотеке.')+'</small><small class=progress id=progress role=status></small>'+
+ showButton('showDraft()')+
  btn('writeText('+i+')',fresh?'Создать в библиотеке':'Сохранить изменения','primary','id=writeText'))
  $('color').value=card.background||'solid'
  $('motion').value=card.motion||'right'
@@ -449,13 +527,14 @@ function textState(){
   motion:$('motion').value,speed:+$('speed').value}
 }
 function refreshText(){
+ discardDraft();displayResult('')
  const card=textState(),len=new TextEncoder().encode(card.text).length,st=appearance(card),box=$('textPreview')
  $('ink').disabled=$('autoInk').checked
  $('secondGroup').hidden=card.background!=='gradient'
  $('speedGroup').hidden=!st.motion
  previewText(box,card)
  $('bytes').textContent=len+' / 120 байт';$('textSize').textContent='Размер · '+st.size+' px'
- $('writeText').disabled=!card.text||len>120||(st.motion&&!($('speed').checkValidity()&&card.speed>0))
+ $('showClip').disabled=$('writeText').disabled=!card.text||len>120||(st.motion&&!($('speed').checkValidity()&&card.speed>0))
 }
 async function writeText(i){
  if(busy)return
@@ -475,9 +554,10 @@ async function writeText(i){
 }
 
 let previewFrame, importCard, mode=2, resultsByMode=[]
-const modeNames=['Оригинал','Высокое качество','Баланс','Компактное']
+const modeNames=['Максимальное качество','Высокое качество','Баланс','Компактное']
 const modeKeys=['original','quality','balanced','compact']
 function stopPreview(){
+ discardDraft()
  ++previewRun
  cancelAnimationFrame(previewFrame)
  clearTimeout(previewTimer)
@@ -501,7 +581,7 @@ function releaseImport(){
  importCard=null;resultsByMode=[]
 }
 $('pop').addEventListener('cancel',e=>{if(busy||endingSession)e.preventDefault()})
-$('pop').addEventListener('close',()=>{if(!$('pop').open){stopPreview();releaseImport()}})
+$('pop').addEventListener('close',()=>{if(!$('pop').open){stopPreview();releaseImport();$('pop').replaceChildren()}})
 function upload(){
  releaseImport()
  modal('Добавить в библиотеку','<p>Выберите видео до 30 секунд, GIF, фото или готовую карточку .dhc.</p><small>Перед сохранением вы увидите результат и размер файла.</small>'+sourceButton())
@@ -528,8 +608,9 @@ function movieUI(){
   '<div class="flex spread"><div class=fill><b class=ell>'+esc(c.name)+'</b><small>Исходный файл · '+size(c.file.size)+'</small></div>'+sourceButton()+'</div>'+
   '<div class=preview id=movieStage></div><div id=videoInfo class=hint role=status></div>'+
   (c.packed?'':'<div class=modes role=group aria-label="Качество">'+modeNames.map((name,i)=>btn('changeMode('+i+')',name+'<span>'+(resultsByMode[i]?size(resultsByMode[i].size):'—')+'</span>','choice '+(i===mode?'on':''),'aria-pressed="'+(i===mode)+'"')).join('')+'</div>'+
-  '<small id=profileHint>«Оригинал» — максимум качества для экрана 320×170. Сохранится только выбранная версия.</small>')+
+  '<small id=profileHint></small>')+
   btn('previewMovie()','Повторить предпросмотр','','id=checkVideo hidden')+
+  showButton('showDraft()',true)+
   btn('saveMovie()','Сохранить в библиотеку','primary','id=addVideo disabled'))
  previewMovie()
 }
@@ -550,19 +631,22 @@ async function previewMovie(){
  stopPreview()
  const run=previewRun,m=mode,c=importCard
  c.videoMode=modeKeys[m]
- if(c.video&&!c.packed)$('profileHint').textContent=[
-  'Максимальное качество для 320×170. После перекодирования файл может быть больше исходника.',
+ if(!c.packed)$('profileHint').textContent=!c.video&&m!==0?'Сохранится одна версия для экрана 320×170.':[
+  'Максимум деталей для экрана 320×170. Файл может быть больше исходного.',
   'Сохраняет мелкие детали, экономит место на почти неподвижных участках.',
   'Подбирает сжатие по деталям и цветам кадра. Подходит для большинства роликов.',
   'Сильнее сжимает видео. На сложных сценах возможна потеря мелких деталей.'
  ][m]+' Сохранится одна версия.'
  const job={...c,abort:()=>run!==previewRun}
- $('addVideo').disabled=true
+ $('showClip').disabled=$('addVideo').disabled=true
+ displayResult('')
  $('addVideo').textContent='Сохранить в библиотеку'
  $('checkVideo').hidden=true
  $('videoInfo').textContent='Готовим предпросмотр…'
  $('movieStage').innerHTML='<div class=working><span class=spinner aria-hidden=true></span><progress id=encoding max=100 aria-label="Подготовка файла"></progress><span id=pct></span></div>'
  try{
+  await closingPreview
+  if(run!==previewRun)return
   const blob=resultsByMode[m]||await encodeForClip(job,p=>{if(run===previewRun){$('encoding').value=p;$('pct').textContent=p+'%'}})
   if(run!==previewRun)return
   resultsByMode[m]=blob
@@ -572,7 +656,7 @@ async function previewMovie(){
   if(run!==previewRun)return
   const fps=videoStats.get(blob)?.fps
   $('videoInfo').textContent='Предпросмотр · '+size(blob.size)+' · 320×170'+(fps?' · '+Math.round(fps)+' кадр/с':'')
-  $('addVideo').disabled=false
+  $('showClip').disabled=$('addVideo').disabled=false
  }catch(e){
   if(run!==previewRun)return
   $('movieStage').textContent='Предпросмотр недоступен'

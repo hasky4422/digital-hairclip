@@ -356,6 +356,10 @@ bool drawPreset(const char* id, VideoTiming* timing = nullptr, bool verify = fal
 File incomingMedia;
 MD5Builder mediaHash;
 String uploadedMedia;
+constexpr auto MediaTemporary = "/media-upload.tmp";
+static String draftId, draftToken;
+static bool draftUpload=false, draftTemporary=false;
+static void endDraft(bool keepFile);
 int uploadError = 0;
 size_t uploadedBytes = 0;
 
@@ -487,6 +491,35 @@ bool inflateBytes(File& file, uint32_t size, uint8_t* pixels, size_t capacity) {
 
 bool inflateCard(File& file, uint32_t size) {
     return inflateBytes(file, size, reinterpret_cast<uint8_t*>(decodedFrame), RawCardBytes);
+}
+
+static bool compressedPhoto(const char* magic) {
+    return !memcmp(magic,"DHZ1",4) || !memcmp(magic,"DHZ2",4) || !memcmp(magic,"DHP1",4);
+}
+
+static bool inflatePhoto(File& file, const char* magic) {
+    const uint32_t size = compressedImageSize(file);
+    if (magic[2] == 'Z') return inflateCard(file,size);
+    // DHP1 uses one byte per channel before deflation. Only keep the
+    // residuals while reconstructing the RGB565 framebuffer.
+    constexpr size_t n = DisplayWidth * DisplayHeight;
+    std::unique_ptr<uint8_t,decltype(&free)> data(static_cast<uint8_t*>(ps_malloc(n*3)),free);
+    if (!decodedFrame || !data || !inflateBytes(file,size,data.get(),n*3)) return false;
+    const auto predict=[](int l,int u,int d) {
+        return std::max(std::min(l,u),std::min(std::max(l,u),l+u-d));
+    };
+    for (size_t i=0;i<n;++i) {
+        const int l=i%DisplayWidth ? decodedFrame[i-1] : 0;
+        const int u=i>=DisplayWidth ? decodedFrame[i-DisplayWidth] : 0;
+        const int d=i>=DisplayWidth && i%DisplayWidth ? decodedFrame[i-DisplayWidth-1] : 0;
+        const int green=predict((l>>5)&63,(u>>5)&63,(d>>5)&63);
+        const int g=(data.get()[i]+green)&63;
+        const int shift=(g-green)/2;
+        const int r=(predict(l>>11,u>>11,d>>11)+shift+data.get()[n+i])&31;
+        const int b=(predict(l&31,u&31,d&31)+shift+data.get()[2*n+i])&31;
+        decodedFrame[i]=(r<<11)|(g<<5)|b;
+    }
+    return true;
 }
 
 bool matchesMovie(File& file, const char* expected) {
@@ -854,11 +887,11 @@ bool validMedia(File& file) {
         size_t length = file.size() - file.position();
         return file.read(jpegBytes, length) == length && decodeCardJpeg(jpegBytes, length, false);
     }
-    if (!memcmp(magic, "DHZ1", sizeof(magic))) {
-        if (!inflateCard(file, compressedImageSize(file))) return false;
+    if (compressedPhoto(magic)) {
+        if (!inflatePhoto(file,magic)) return false;
         const size_t length = file.size() - file.position();
         return length <= MaxJpegBytes && file.read(jpegBytes, length) == length &&
-            decodeCardJpeg(jpegBytes, length, false);
+            decodeCardJpeg(jpegBytes,length,false,false,memcmp(magic,"DHZ1",4)!=0);
     }
     if (!memcmp(magic, "DHB1", sizeof(magic))) return validBlocks(file);
     if (!memcmp(magic, "DHT1", sizeof(magic))) {
@@ -954,7 +987,7 @@ bool paintMediaFrame(const char* id) {
     auto* profile = videoProfiling && !usbHostActive && !radio ? &liveVideoTiming : nullptr;
     if (presetVideo) return drawMovieFrame(batteryLogging ? &playbackInterval.movie : profile);
     if (!playingMedia) {
-        String path = mediaPath(id);
+        String path = draftTemporary && draftId==id ? String(MediaTemporary) : mediaPath(id);
         if (path.isEmpty()) return false;
         playingMedia = LittleFS.open(path, "r");
         char magic[CardMagicBytes];
@@ -980,8 +1013,8 @@ bool paintMediaFrame(const char* id) {
             if (!scrollText.load(playingMedia)) { scrollText.rgba.reset(); return false; }
             return scrollText.draw();
         }
-        if (!memcmp(magic, "DHZ1", sizeof(magic))) {
-            const bool ok = inflateCard(playingMedia, compressedImageSize(playingMedia));
+        if (compressedPhoto(magic)) {
+            const bool ok = inflatePhoto(playingMedia,magic);
             playingMedia.close();
             if (ok) display.pushImage(0, 0, DisplayWidth, DisplayHeight, decodedFrame);
             return ok;
@@ -1188,7 +1221,7 @@ const char* batteryCardType() {
         File card = LittleFS.open(mediaPath(media), FILE_READ);
         char magic[CardMagicBytes];
         if (card && card.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) == sizeof(magic)) {
-            if (!memcmp(magic, "DHR1", sizeof(magic)) || !memcmp(magic, "DHZ1", sizeof(magic)))
+            if (!memcmp(magic, "DHR1", sizeof(magic)) || compressedPhoto(magic))
                 return !strcmp(kind, "text") ? "text" : "image";
             if (!memcmp(magic, "DHC1", sizeof(magic))) {
                 uint16_t length, duration;
@@ -1631,6 +1664,9 @@ bool editor() {
 
 void stopRadio() {
     if (!radio) return;
+    endDraft(false);
+    incomingMedia.close();
+    if (filesystem && LittleFS.exists(MediaTemporary)) LittleFS.remove(MediaTemporary);
     editorPower.restore();
     server.stop();
     maintenance::reset();
@@ -1682,6 +1718,12 @@ void showStatus(JsonVariantConst status) {
         presetVideo = nullptr;
     }
     playingMedia.close();
+    if (draftId.length()) {
+        draftId="";
+        draftToken="";
+        draftTemporary=false;
+        LittleFS.remove(MediaTemporary);
+    }
     gifScreen.reset();
     playbackBlock.bytes.reset();
     scrollText.rgba.reset();
@@ -1750,7 +1792,8 @@ void feedState(JsonDocument& response) {
     response["feedRevision"] = (*book)["revision"];
     response["activeFeed"] = (*book)["active"];
     if ((*book)["active"].as<unsigned>() > 1) response["mode"] = "custom";
-    response["displayKey"] = visibleKey;
+    response["displayKey"] = draftId.length() ? String("") : visibleKey;
+    response["previewActive"] = draftId.length()!=0;
 }
 
 void deviceCards() {
@@ -1874,6 +1917,83 @@ void collectUnusedMedia() {
 
 void loadStart();
 
+// An unsaved preview never appears in the device inventory. Its random
+// token prevents a late close from cancelling a newer preview in another tab.
+static void endDraft(bool keepFile) {
+    if (!draftId.length()) return;
+    draftId = "";
+    draftToken = "";
+    draftTemporary=false;
+    if (book) {
+        auto card = definition(definitions->as<JsonArrayConst>(),visibleKey.c_str());
+        if (!card.isNull()) { showStatus(card); resetFeedTimer(); }
+        else showFeedCard();
+    } else loadStart();
+    if (!keepFile) LittleFS.remove(MediaTemporary);
+}
+
+static bool startDraft(const String& id) {
+    StaticJsonDocument<128> sample;
+    sample["media"]=id;
+    showStatus(sample.as<JsonVariantConst>());
+    draftId=id;
+    draftTemporary=!LittleFS.exists(mediaPath(id.c_str()));
+    if (!draftTemporary && LittleFS.exists(MediaTemporary)) LittleFS.remove(MediaTemporary);
+    draftToken=String(esp_random(),HEX)+String(esp_random(),HEX);
+    feedTimer=false;
+    batteryVisible=false;
+    paintPending=false;
+    if (!paintMediaFrame(id.c_str())) {
+        endDraft(false);
+        return false;
+    }
+    drawStatusBadges();
+    return true;
+}
+
+static void showCardApi() {
+    if (!editor()) return;
+    if (maintenance::busy()) return error(409,"update_in_progress");
+    if (!book || !definitions) return error(503,"feeds_unavailable");
+    StaticJsonDocument<512> input;
+    if (deserializeJson(input,server.arg("plain"))) return error(400,"invalid_request");
+    radioEnd=millis()+EditMs;
+    StaticJsonDocument<192> result;
+    if (server.method()==HTTP_DELETE) {
+        if (draftToken.length() && draftToken==(input["token"] | "")) endDraft(false);
+        result["ok"]=true;
+    } else if (input.containsKey("promote")) {
+        if (!draftToken.length() || draftToken!=(input["promote"] | "")) return error(409,"preview_expired");
+        const String id=draftId, path=mediaPath(id.c_str());
+        endDraft(true);
+        if (!LittleFS.exists(path) && !LittleFS.rename(MediaTemporary,path)) {
+            LittleFS.remove(MediaTemporary);
+            return error(507,"storage_write_failed");
+        }
+        LittleFS.remove(MediaTemporary);
+        result["media"]=id;
+    } else {
+        const String key=input["key"] | "";
+        auto card=definition(definitions->as<JsonArrayConst>(),key.c_str());
+        StaticJsonDocument<128> physical;
+        const String id=input["media"] | "";
+        if (card.isNull() && id.length() && key==String("file-")+id) {
+            const String path=mediaPath(id.c_str());
+            if (!path.length() || !LittleFS.exists(path)) return error(404,"not_found");
+            physical["media"]=id;
+            card=physical.as<JsonObjectConst>();
+        }
+        if (card.isNull()) return error(404,"not_found");
+        batteryVisible=false;
+        showStatus(card);
+        visibleKey=key;
+        resetFeedTimer();
+        result["key"]=key;
+    }
+    reply(200,result);
+}
+
+
 void deleteDeviceCard() {
     if (!editor()) return;
     if (book) return error(409,"use_feeds");
@@ -1961,7 +2081,7 @@ void saveStatus() {
     state();
 }
 
-constexpr auto MediaTemporary = "/media-upload.tmp";
+
 size_t uploadBudget = 0;
 
 static void uploadIndicator(bool start) {
@@ -1988,8 +2108,11 @@ void receiveMedia() {
         uploadedMedia = "";
         uploadedBytes = 0;
         uploadError = !radio ? 403 : !filesystem ? 503 : 0;
-        if (upload.name != "media" || server.header("X-HairClip-Media") != "DHC1") uploadError = 400;
+        const String kind=server.header("X-HairClip-Media");
+        draftUpload=kind=="preview";
+        if (upload.name!="media" || (!draftUpload && kind!="DHC1")) uploadError=400;
         if (!uploadError) {
+            endDraft(false);
             LittleFS.remove(MediaTemporary);
             uploadBudget = mediaBudget();
             if (!uploadBudget) {
@@ -2019,10 +2142,10 @@ void receiveMedia() {
             mediaHash.calculate();
             String id = mediaHash.toString();
             String path = mediaPath(id.c_str());
-            if (LittleFS.exists(path) || LittleFS.rename(MediaTemporary, path)) uploadedMedia = id;
+            if (draftUpload || LittleFS.exists(path) || LittleFS.rename(MediaTemporary, path)) uploadedMedia = id;
             else uploadError = 507;
         }
-        LittleFS.remove(MediaTemporary);
+        if (!draftUpload || uploadError) LittleFS.remove(MediaTemporary);
     } else if (upload.status == UPLOAD_FILE_ABORTED) {
         wakeScreen();
         incomingMedia.close();
@@ -2038,7 +2161,14 @@ void finishMediaUpload() {
         return error(code, code == 507 ? "media_storage_full" :
             code == 413 ? "media_too_large" : "invalid_media");
     }
-    StaticJsonDocument<96> response;
+    StaticJsonDocument<192> response;
+    if (draftUpload) {
+        if (!startDraft(uploadedMedia)) {
+            uploadedMedia="";
+            return error(503,"preview_failed");
+        }
+        response["token"]=draftToken;
+    }
     response["media"] = uploadedMedia;
     uploadedMedia = "";
     radioEnd = millis() + EditMs;
@@ -2060,7 +2190,7 @@ void previewMedia() {
         if (file.size() <= CardMagicBytes + RawCardBytes ||
             !file.seek(CardMagicBytes + RawCardBytes)) return error(404, "not_found");
         size = file.size() - file.position();
-    } else if (!memcmp(magic, "DHZ1", sizeof(magic))) {
+    } else if (compressedPhoto(magic)) {
         const uint32_t compressed = compressedImageSize(file);
         if (!compressed || !file.seek(file.position() + compressed)) return error(404, "not_found");
         size = file.size() - file.position();
@@ -2320,6 +2450,8 @@ void configureRoutes() {
         radioEnd = millis() + EditMs;
         state();
     });
+    server.on("/api/show", HTTP_PUT, showCardApi);
+    server.on("/api/show", HTTP_DELETE, showCardApi);
     server.on("/api/status", HTTP_PUT, saveStatus);
     server.on("/api/media", HTTP_POST, finishMediaUpload, receiveMedia);
     server.on("/api/media/preview", HTTP_GET, previewMedia);
@@ -2509,15 +2641,21 @@ void checkMemory() {
             if (ok && !samplePath.isEmpty()) {
                 File media = LittleFS.open(samplePath, "r");
                 ok = media && validMedia(media);
+                media.close();
+                if (ok && book) ok = startDraft(samplePath.substring(6,38));
             }
         }
         if (LittleFS.exists(scratch)) ok = LittleFS.remove(scratch) && ok;
         stopRadio();
+        ok = ok && !draftId.length() && !LittleFS.exists(MediaTemporary);
         delay(300);
         const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-        Serial.printf("MEMTEST cycle=%u ok=%d free=%u largest=%u intact=%d\n",
+        const uint32_t ps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+        Serial.printf("MEMTEST cycle=%u ok=%d free=%u largest=%u intact=%d psram=%u psLargest=%u psIntact=%d\n",
             cycle, ok, unsigned(heap_caps_get_free_size(caps)),
-            unsigned(heap_caps_get_largest_free_block(caps)), heap_caps_check_integrity(caps, false));
+            unsigned(heap_caps_get_largest_free_block(caps)), heap_caps_check_integrity(caps, false),
+            unsigned(heap_caps_get_free_size(ps)),unsigned(heap_caps_get_largest_free_block(ps)),
+            heap_caps_check_integrity(ps,false));
         if (!ok) break;
     }
     Serial.println("MEMTEST done");
@@ -3417,6 +3555,7 @@ void setup() {
         filesystem = LittleFS.begin(false);
     }
     if (!filesystem) Serial.println("LittleFS unavailable. Stored data left intact.");
+    if (filesystem && LittleFS.exists(MediaTemporary)) LittleFS.remove(MediaTemporary);
     if (!initFeeds()) Serial.println("Feed index unavailable, using previous lists");
     configureRoutes();
     if (firstBoot && filesystem) esp_ota_mark_app_valid_cancel_rollback();

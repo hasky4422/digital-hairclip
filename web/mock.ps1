@@ -2,12 +2,13 @@ param([int]$Port = 8765)
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:${Port}/")
 $html = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'index.html'))
-$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=62;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
+$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=63;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
 $lastAction = [datetime]::UtcNow
 $lists = @{ normal = @(); moods = @() }
 $library = [ordered]@{}
 $names = @{}
 $deviceFiles = @{}
+$draft = $null
 $pins = [regex]::Match((Get-Content -Raw (Join-Path $PSScriptRoot 'media-editor.js')), '(?s)const pinterestTemplates = (\[.*?\n\]);').Groups[1].Value | ConvertFrom-Json
 foreach ($pin in $pins) {
     $key = $pin.source.TrimEnd('/').Split('/')[-1]
@@ -106,7 +107,7 @@ try {
                     $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
                 }
                 'GET /api/ota' {
-                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":62,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
+                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":63,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
                 }
                 'POST /api/ota' {
                     $request.InputStream.CopyTo([IO.Stream]::Null)
@@ -126,9 +127,38 @@ try {
                 }
                 'POST /api/media' {
                     $request.InputStream.CopyTo([IO.Stream]::Null)
-                    $deviceFiles['0123456789abcdef0123456789abcdef'] = @{id='0123456789abcdef0123456789abcdef';bytes=$request.ContentLength64;kind='image'}
+                    $media = @{id='0123456789abcdef0123456789abcdef';bytes=$request.ContentLength64;kind='image'}
+                    $result = @{media=$media.id}
+                    $draft = $null
+                    if ($request.Headers['X-HairClip-Media'] -eq 'preview') {
+                        $result.token = [guid]::NewGuid().ToString('N')
+                        $draft = @{token=$result.token;file=$media}
+                    } else { $deviceFiles[$media.id] = $media }
                     $response.StatusCode = 201
-                    $body = [Text.Encoding]::UTF8.GetBytes('{"media":"0123456789abcdef0123456789abcdef"}')
+                    $body = [Text.Encoding]::UTF8.GetBytes(($result | ConvertTo-Json -Compress))
+                }
+                { $_ -in 'PUT /api/show','DELETE /api/show' } {
+                    $reader = [IO.StreamReader]::new($request.InputStream, [Text.Encoding]::UTF8)
+                    try { $data = $reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop }
+                    finally { $reader.Dispose() }
+                    $result = @{ok=$true}
+                    if ($request.HttpMethod -eq 'DELETE') {
+                        if ($data.token -eq $draft.token) { $draft=$null }
+                    } elseif ($data.promote) {
+                        if ($data.promote -eq $draft.token) {
+                            $deviceFiles[$draft.file.id]=$draft.file
+                            $result.media=$draft.file.id
+                            $draft=$null
+                        } else {
+                            $response.StatusCode=409
+                            $result=@{error='preview_expired'}
+                        }
+                    } else {
+                        $draft=$null
+                        $state.displayKey=$data.key
+                        $result.key=$data.key
+                    }
+                    $body = [Text.Encoding]::UTF8.GetBytes(($result | ConvertTo-Json -Compress))
                 }
                 'GET /api/media/preview' {
                     $response.ContentType = 'image/jpeg'

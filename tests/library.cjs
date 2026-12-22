@@ -17,8 +17,8 @@ async function check(browser,width) {
   const base = (name,keys=[])=>({name,keys,pin:null,seconds:0,interval:60});
   let book={revision:1,active:0,feeds:[base('Основная',['img','hi']),base('Настроения',['hi'])]};
   let displayKey='img', developerMode=false, brightness=16;
-  let uploads = 0, puts = 0, releaseUpload;
-  const holdUpload=new Promise(resolve=>{ releaseUpload=resolve });
+  let uploads = 0, puts = 0, releaseUpload, previews=0, draft=null;
+  let holdUpload=new Promise(resolve=>{ releaseUpload=resolve });
   const disconnects = [];
   let stateReads = 0;
   page.on('pageerror',e => {console.error(e);errors.push(e.message)});
@@ -29,7 +29,7 @@ async function check(browser,width) {
     switch (url.pathname) {
       case '/api/state':
         stateReads++;
-        return reply({clipId:'test',side:'left',build:61,externalPower:true,developerMode,brightness,
+        return reply({clipId:'test',side:'left',build:63,externalPower:true,developerMode,brightness,
           displayKey,feedRevision:book.revision,storage:{totalBytes:12450000,usedBytes:5820000,uploadBytes:5000000}});
       case '/api/feeds':
         if (request.method()==='PUT') {
@@ -61,7 +61,29 @@ async function check(browser,width) {
         }
         return reply(names);
       case '/api/media/preview': return route.fulfill({body:photo.buffer,contentType:photo.mimeType});
+      case '/api/show': {
+        const data=request.postDataJSON();
+        if(request.method()==='DELETE'){
+          if(draft===data.token)draft=null;
+          return reply({ok:true});
+        }
+        if(data.promote){
+          if(data.promote!==draft)return route.fulfill({status:409,json:{error:'preview_expired'}});
+          draft=null;
+          files.push({id:incoming,kind:'image',bytes:5376});
+          return reply({media:incoming});
+        }
+        assert(library.some(r=>r.libraryKey===data.key));
+        displayKey=data.key;
+        return reply({key:data.key});
+      }
       case '/api/media':
+        if(request.headers()['x-hairclip-media']==='preview'){
+          previews++;
+          await holdUpload;
+          draft='preview-'+previews;
+          return reply({token:draft,media:incoming});
+        }
         uploads++;
         await holdUpload;
         if(puts>=3)return reply({media:'c'.repeat(32)});
@@ -115,33 +137,88 @@ async function check(browser,width) {
   await ready();
   assert.deepEqual(book.feeds[0].keys,['hi','img']);
   await tab(2);
+  if(process.argv.includes('--memory')&&width===390){
+    releaseUpload();
+    const cdp=await page.context().newCDPSession(page);
+    for(let i=1;i<=200;i++){
+      // Keep no Playwright handles to detached file pickers or canvases.
+      await page.evaluate(svg=>{
+        upload();
+        const dt=new DataTransfer();
+        dt.items.add(new File([svg],'sample.svg',{type:'image/svg+xml'}));
+        const pick=document.getElementById('filePick');
+        pick.files=dt.files;
+        pick.dispatchEvent(new Event('change'));
+      },photo.buffer.toString());
+      await page.locator('#movieStage canvas').waitFor();
+      await page.evaluate(()=>showDraft());
+      assert(draft);
+      await page.evaluate(()=>closePop());
+      await page.waitForFunction(()=>!devicePreview&&!importCard);
+      await page.evaluate(()=>closingPreview);
+      assert.equal(draft,null);
+      if(i%40===0){
+        await cdp.send('HeapProfiler.collectGarbage');
+        await cdp.send('HeapProfiler.collectGarbage');
+        console.log(i,await cdp.send('Runtime.getHeapUsage'),await cdp.send('Memory.getDOMCounters'));
+      }
+    }
+    assert.equal(files.length,1);
+    assert.equal(library.length,2);
+    previews=0;
+    await cdp.detach();
+    // Restore the upload barrier for the progress indicator test.
+    holdUpload=new Promise(resolve=>{releaseUpload=resolve});
+  }
   await click('#uploadBtn');
   await page.setInputFiles('#filePick',photo);
   assert.equal(await page.locator('.modes button').count(),4);
+  assert.match(await page.innerText('.modes button:first-child'), /^Максимальное качество/);
   await page.click('.modes button:first-child');
+  assert.match(await page.innerText('#profileHint'), /больше исходного/);
   await page.waitForSelector('#movieStage canvas');
-  assert.equal(await page.evaluate(()=>resultsByMode[0].slice(0,4).text()),'DHZ1');
+  assert(['DHZ2','DHP1'].includes(await page.evaluate(()=>resultsByMode[0].slice(0,4).text())));
   assert(await page.evaluate(()=>byId('pop').scrollWidth<=byId('pop').clientWidth));
-  await page.click('#addVideo');
+  await page.click('#showClip');
   await page.waitForSelector('#transfer[open] .spinner');
   assert(await page.isVisible('#transferBar'));
   releaseUpload();
   await ready();
   assert(!await page.isVisible('#transfer'));
+  assert.equal(library.length,2);
+  assert.equal(files.length,1);
+  assert.equal(draft,'preview-1');
+  await click('#showClip');
+  assert.equal(draft,null);
+  await click('#showClip');
+  await click('#addVideo');
+  assert.equal(draft,null);
   assert.match(await page.innerText('#videoInfo'),/не подтверждено/);
   await click('#addVideo');
   assert.match(await page.innerText('#videoInfo'),/не найдена/);
   await click('#addVideo');
   assert.match(await page.innerText('#pop h2'),/Сохранено/);
-  assert.equal(uploads,1);
+  assert.equal(uploads,0);
+  assert.equal(previews,2);
   assert.equal(library.length,3);
+  await click('#pop .close');
+  const oldFeeds=JSON.stringify(book);
+  await click('[data-card="2"] .pic');
+  await click('#showClip');
+  assert.equal(displayKey,library[2].libraryKey);
+  assert.equal(JSON.stringify(book),oldFeeds);
   await click('#pop .close');
   await click('[data-card="0"] .pin');
   await click('#pop .primary');
   assert.equal(book.feeds[0].pin,'img');
   await page.fill('#search','Hello');
   await click('[data-card="1"] .body .clear');
+  await page.fill('#words','Проба');
+  await click('#showClip');
+  assert(draft);
   await page.fill('#words','Привет');
+  await page.evaluate(()=>closingPreview);
+  assert.equal(draft,null);
   await click('#writeText');
   assert.equal(library[1].statusText,'Привет');
   assert.equal(await page.inputValue('#search'),'Hello');
@@ -215,6 +292,7 @@ async function check(browser,width) {
   assert(!book.feeds.some(f=>f.keys.includes('hi')));
   assert.equal(book.feeds[1].pin,null);
   assert.equal(await page.locator('[data-card="1"]').count(),0);
+  assert(await page.evaluate(()=>!keyIds.has('hi') && !entries[1] && !cards[1]));
   await tab(4);
   assert(!await page.isVisible('#developerPanel'));
   await click('#developerMode');
