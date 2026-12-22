@@ -17,6 +17,8 @@
 #include <esp_sleep.h>
 #include <esp_ota_ops.h>
 #include <esp_heap_caps.h>
+#include <esp_rom_crc.h>
+#include <src/webp/decode.h>
 #include <esp_lcd_io_i80.h>
 #include <esp_lcd_panel_io.h>
 #include <esp32-hal-cpu.h>
@@ -37,6 +39,8 @@
 #define PLM_NO_STDIO
 #include "pl_mpeg.h"
 
+#include <esp_netif.h>
+#include "webp_encoder.h"
 namespace {
 constexpr int UserButton = 14;
 constexpr int BootButton = 0;
@@ -493,6 +497,37 @@ bool inflateCard(File& file, uint32_t size) {
     return inflateBytes(file, size, reinterpret_cast<uint8_t*>(decodedFrame), RawCardBytes);
 }
 
+// A single opaque VP8 picture, with no separate thumbnail or metadata.
+// Decode directly into the native little-endian TFT buffer.
+static bool decodeWebp(const uint8_t* bytes, size_t size) {
+    if (!decodedFrame || size < 30 || size > MaxJpegBytes ||
+        memcmp(bytes,"RIFF",4) || memcmp(bytes+8,"WEBPVP8 ",8)) return false;
+    const auto le32=[](const uint8_t* p) {
+        return uint32_t(p[0]) | uint32_t(p[1])<<8 | uint32_t(p[2])<<16 | uint32_t(p[3])<<24;
+    };
+    const uint32_t length=le32(bytes+16);
+    if (le32(bytes+4)!=size-8 || length>size-20 || length+(length&1)!=size-20) return false;
+    WebPDecoderConfig config;
+    if (!WebPInitDecoderConfig(&config) ||
+        WebPGetFeatures(bytes,size,&config.input)!=VP8_STATUS_OK ||
+        config.input.width!=DisplayWidth || config.input.height!=DisplayHeight ||
+        config.input.format!=1 || config.input.has_alpha || config.input.has_animation) return false;
+    config.output.colorspace=MODE_RGB_565;
+    config.output.is_external_memory=1;
+    config.output.u.RGBA.rgba=reinterpret_cast<uint8_t*>(decodedFrame);
+    config.output.u.RGBA.stride=DisplayWidth*2;
+    config.output.u.RGBA.size=RawCardBytes;
+    const bool ok=WebPDecode(bytes,size,&config)==VP8_STATUS_OK;
+    WebPFreeDecBuffer(&config.output);
+    return ok;
+}
+
+static bool readWebp(File& file) {
+    size_t size=file.size();
+    return size<=sizeof(jpegBytes) && file.seek(0) &&
+        file.read(jpegBytes,size)==size && decodeWebp(jpegBytes,size);
+}
+
 static bool compressedPhoto(const char* magic) {
     return !memcmp(magic,"DHZ1",4) || !memcmp(magic,"DHZ2",4) || !memcmp(magic,"DHP1",4);
 }
@@ -872,6 +907,7 @@ static bool drawGifFrame() {
 bool validMedia(File& file) {
     char magic[CardMagicBytes];
     if (!file || file.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return false;
+    if (!memcmp(magic, "RIFF", 4)) return readWebp(file);
     if (!memcmp(magic, "DHF1", 4)) return validGif(file);
     if (file.size() > MaxMediaBytes && memcmp(magic, "DHC1", 4) && memcmp(magic, "DHB1", 4)) return false;
     if (movieCard(magic)) {
@@ -1012,6 +1048,12 @@ bool paintMediaFrame(const char* id) {
         if (!memcmp(magic, "DHT1", sizeof(magic))) {
             if (!scrollText.load(playingMedia)) { scrollText.rgba.reset(); return false; }
             return scrollText.draw();
+        }
+        if (!memcmp(magic,"RIFF",4)) {
+            const bool ok=readWebp(playingMedia);
+            playingMedia.close();
+            if (ok) display.pushImage(0,0,DisplayWidth,DisplayHeight,decodedFrame);
+            return ok;
         }
         if (compressedPhoto(magic)) {
             const bool ok = inflatePhoto(playingMedia,magic);
@@ -1221,7 +1263,7 @@ const char* batteryCardType() {
         File card = LittleFS.open(mediaPath(media), FILE_READ);
         char magic[CardMagicBytes];
         if (card && card.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) == sizeof(magic)) {
-            if (!memcmp(magic, "DHR1", sizeof(magic)) || compressedPhoto(magic))
+            if (!memcmp(magic, "DHR1", sizeof(magic)) || compressedPhoto(magic) || !memcmp(magic,"RIFF",4))
                 return !strcmp(kind, "text") ? "text" : "image";
             if (!memcmp(magic, "DHC1", sizeof(magic))) {
                 uint16_t length, duration;
@@ -1662,15 +1704,23 @@ bool editor() {
     return false;
 }
 
+static void shutdownAccessPoint() {
+    // Stop DHCP while the AP netif is still valid. The synchronous call also
+    // lets the TCP/IP task process queued work before tearing down Wi-Fi.
+    if (auto* netif=WiFi.AP.netif()) esp_netif_dhcps_stop(netif);
+    WiFi.mode(WIFI_OFF);
+}
+
 void stopRadio() {
     if (!radio) return;
     endDraft(false);
     incomingMedia.close();
     if (filesystem && LittleFS.exists(MediaTemporary)) LittleFS.remove(MediaTemporary);
     editorPower.restore();
+    server.client().stop();
     server.stop();
     maintenance::reset();
-    WiFi.mode(WIFI_OFF);
+    shutdownAccessPoint();
     radio = false;
     wifiDetailsVisible = false;
     wakeScreen();
@@ -1694,7 +1744,7 @@ void startRadio() {
     // so the phone can keep using cellular data for the GitHub download.
     if (!WiFi.softAPConfig(IPAddress(192,168,4,1), IPAddress(0,0,0,0), IPAddress(255,255,255,0)) ||
         !WiFi.softAP(network.c_str(), wifiPassword.c_str(), 1, false, 2)) {
-        WiFi.mode(WIFI_OFF);
+        shutdownAccessPoint();
         return;
     }
     editorPower.begin();
@@ -2183,6 +2233,11 @@ void previewMedia() {
     char magic[CardMagicBytes];
     if (!file || file.read(reinterpret_cast<uint8_t*>(magic), sizeof(magic)) != sizeof(magic)) return error(404, "not_found");
     size_t size;
+    if (!memcmp(magic,"RIFF",4)) {
+        if (file.size()>MaxJpegBytes || !file.seek(0)) return error(503,"read_failed");
+        server.streamFile(file,"image/webp");
+        return;
+    }
     if (movieCard(magic) || !memcmp(magic, "DHF1", 4)) {
         size = movieThumbnailSize(file, MaxStreamBytes);
         if (!size) return error(404, "not_found");
@@ -2334,6 +2389,16 @@ void configureRoutes() {
     server.on("/api/feeds",HTTP_PUT,feedsApi);
     server.on("/api/names", HTTP_GET, fileNamesApi);
     server.on("/api/names", HTTP_PUT, fileNamesApi);
+    server.on("/webp_enc.js",HTTP_GET,[] {
+        if (!editor()) return;
+        server.sendHeader("Content-Encoding","gzip");
+        server.send_P(200,"application/javascript",reinterpret_cast<const char*>(WebpScript),sizeof(WebpScript));
+    });
+    server.on("/webp_enc.wasm",HTTP_GET,[] {
+        if (!editor()) return;
+        server.sendHeader("Content-Encoding","gzip");
+        server.send_P(200,"application/wasm",reinterpret_cast<const char*>(WebpWasm),sizeof(WebpWasm));
+    });
     server.on("/mpeg-preview.js", HTTP_GET, [] {
         if (!editor()) return;
         server.sendHeader("Cache-Control", "no-store");
@@ -2612,8 +2677,42 @@ bool ensurePassword() {
     return true;
 }
 
-void checkMemory() {
-    if (radio || !filesystem) {
+// USB test without flash writes. Measure decode separately from TFT transfer.
+static void photoRam(size_t size) {
+    if (!decodedFrame || size<30 || size>sizeof(jpegBytes) || radio || batteryLogging ||
+        chargeTest!=ChargeTest::Idle || maintenance::busy()) {
+        Serial.println("PHOTORAM busy or invalid size");
+        return;
+    }
+    setDisplayCpuSpeed(240);
+    Serial.println("PHOTORAM ready");
+    if (Serial.readBytes(jpegBytes,size)!=size) { Serial.println("PHOTORAM timeout"); wakeScreen(); return; }
+    const bool webp=!memcmp(jpegBytes,"RIFF",4);
+    const uint32_t ps=MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT, ram=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+    const size_t freePS=heap_caps_get_free_size(ps), freeRAM=heap_caps_get_free_size(ram);
+    const bool monitor=heap_caps_monitor_local_minimum_free_size_start()==ESP_OK;
+    const uint32_t t=micros();
+    int count=0;
+    for (;count<5;++count) {
+        if (!(webp ? decodeWebp(jpegBytes,size) : decodeCardJpeg(jpegBytes,size,false))) break;
+    }
+    const uint32_t elapsed=micros()-t;
+    const size_t peakPS=freePS-std::min(freePS,heap_caps_get_minimum_free_size(ps));
+    const size_t peakRAM=freeRAM-std::min(freeRAM,heap_caps_get_minimum_free_size(ram));
+    if (monitor) heap_caps_monitor_local_minimum_free_size_stop();
+    const int deltaPS=int(freePS)-int(heap_caps_get_free_size(ps));
+    if (webp && count==5) display.pushImage(0,0,DisplayWidth,DisplayHeight,decodedFrame);
+    const unsigned crc=webp && count==5 ? esp_rom_crc32_le(0,reinterpret_cast<uint8_t*>(decodedFrame),RawCardBytes) : 0;
+    Serial.printf("PHOTORAM frames=%d us=%u psPeak=%u ramPeak=%u psDelta=%d monitor=%d crc=%08x\n",
+        count,unsigned(elapsed),unsigned(peakPS),unsigned(peakRAM),deltaPS,monitor,crc);
+    wakeScreen();
+}
+
+void checkMemory(const String& mode) {
+    const bool all=mode=="MEMTEST", wifi=mode=="MEMTEST WIFI", editorOnly=mode=="MEMTEST EDITOR";
+    const bool storage=all || mode=="MEMTEST FS", mediaTest=all || mode=="MEMTEST MEDIA";
+    if (!wifi && !editorOnly && !storage && !mediaTest) return;
+    if (radio || !filesystem || batteryLogging || chargeTest!=ChargeTest::Idle || maintenance::busy()) {
         Serial.println("MEMTEST requires Wi-Fi off and mounted storage");
         return;
     }
@@ -2633,24 +2732,36 @@ void checkMemory() {
     }
     Serial.printf("MEMTEST media=%s\n", samplePath.isEmpty() ? "none" : "present");
     for (unsigned cycle = 1; cycle <= 10; ++cycle) {
-        startRadio();
-        bool ok = radio && editorPower.test();
-        {
-            DynamicJsonDocument copy(DocumentBytes);
-            ok = ok && save(confirmed, scratch) && readState(copy, scratch);
-            if (ok && !samplePath.isEmpty()) {
-                File media = LittleFS.open(samplePath, "r");
-                ok = media && validMedia(media);
-                media.close();
-                if (ok && book) ok = startDraft(samplePath.substring(6,38));
-            }
+        bool ok=true;
+        if (all || editorOnly) {
+            startRadio();
+            ok=radio && editorPower.test();
+        } else if (wifi) {
+            ok=WiFi.mode(WIFI_AP);
+            delay(100);
+            ok=WiFi.mode(WIFI_OFF) && ok;
         }
-        if (LittleFS.exists(scratch)) ok = LittleFS.remove(scratch) && ok;
-        stopRadio();
+        if (storage && ok) {
+            DynamicJsonDocument copy(DocumentBytes);
+            ok=save(confirmed,scratch) && readState(copy,scratch);
+            if (LittleFS.exists(scratch)) ok=LittleFS.remove(scratch) && ok;
+        }
+        if (mediaTest && ok && !samplePath.isEmpty()) {
+            File media=LittleFS.open(samplePath,"r");
+            ok=media && validMedia(media);
+            media.close();
+            if (ok && book) ok=startDraft(samplePath.substring(6,38));
+        }
+        if (radio) stopRadio();
+        else endDraft(false);
         ok = ok && !draftId.length() && !LittleFS.exists(MediaTemporary);
         delay(300);
         const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
         const uint32_t ps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+        multi_heap_info_t mem{};
+        heap_caps_get_info(&mem,ps);
+        Serial.printf("PSBLOCKS used=%u free=%u allocated=%u\n",unsigned(mem.allocated_blocks),
+            unsigned(mem.free_blocks),unsigned(mem.total_allocated_bytes));
         Serial.printf("MEMTEST cycle=%u ok=%d free=%u largest=%u intact=%d psram=%u psLargest=%u psIntact=%d\n",
             cycle, ok, unsigned(heap_caps_get_free_size(caps)),
             unsigned(heap_caps_get_largest_free_block(caps)), heap_caps_check_integrity(caps, false),
@@ -3222,8 +3333,10 @@ void provision() {
         } else if (line == "NAPSTAT") {
             Serial.printf("NAPSTAT calls=%lu elapsed_ms=%lu uptime_ms=%lu\n",
                 (unsigned long)idleSleepCount, (unsigned long)idleSleepMs, (unsigned long)millis());
-        } else if (line == "MEMTEST") {
-            checkMemory();
+        } else if (line.startsWith("PHOTORAM ")) {
+            photoRam(line.substring(9).toInt());
+        } else if (line.startsWith("MEMTEST")) {
+            checkMemory(line);
         } else if (line == "BAT") {
             const unsigned millivolts = showBattery();
             Serial.printf("Battery ADC: %u mV, USER=%d BOOT=%d\n",

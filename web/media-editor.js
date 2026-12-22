@@ -284,9 +284,68 @@ function paint(card, stage) {
   } else stage.textContent = 'Файл не выбран';
 }
 let previewRun = 0;
+// Accept only the single opaque VP8 image produced by our sRGB canvas.
+// Some browsers include an ICC profile in a VP8X container. The TFT needs
+// just the VP8 payload. Rebuild the RIFF length, preserving chunk padding.
+function screenWebp(bytes) {
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const tag=at=>String.fromCharCode(...bytes.subarray(at,at+4));
+  if(bytes.length<30 || tag(0)!=='RIFF' || tag(8)!=='WEBP' ||
+      view.getUint32(4,true)!==bytes.length-8) return null;
+  for(let at=12;at+8<=bytes.length;){
+    const type=tag(at), length=view.getUint32(at+4,true);
+    const end=at+8+length+(length&1);
+    if(end>bytes.length)return null;
+    if(type==='VP8 '){
+      if(end!==bytes.length || length<10 || end-at+12>32000 ||
+          (view.getUint16(at+14,true)&16383)!==320 || (view.getUint16(at+16,true)&16383)!==170)return null;
+      const out=new Uint8Array(12+end-at);
+      out.set(bytes.subarray(0,12));
+      out.set(bytes.subarray(at,end),12);
+      new DataView(out.buffer).setUint32(4,out.length-8,true);
+      return out;
+    }
+    if(type!=='ICCP' && !(type==='VP8X' && length===10 && !(bytes[at+8]&~32)))return null;
+    at=end;
+  }
+  return null;
+}
+
+// Load the local WebAssembly encoder only if canvas cannot export WebP.
+// Drop the instance after editing so the phone can reclaim its linear memory.
+let webpCodec, webpExpiry;
+async function encodeWebp(canvas,rgba,quality) {
+  if(!webpCodec){
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality/100));
+    if(blob?.type==='image/webp') return screenWebp(new Uint8Array(await blob.arrayBuffer()));
+  }
+  if(typeof WebAssembly==='undefined')return null;
+  const mod=await import('/webp_enc.js');
+  if(!webpCodec)webpCodec=mod.default().catch(error=>{webpCodec=null;throw error});
+  clearTimeout(webpExpiry);
+  webpExpiry=setTimeout(()=>{webpCodec=null},30000);
+  const encoder=await webpCodec;
+  const bytes=encoder.encode(rgba,320,170,{...mod.defaultOptions,quality});
+  return bytes && screenWebp(bytes);
+}
+
 async function paintEncoded(file, target, run) {
   const format = await file.slice(0,4).text();
   if (run !== previewRun) return;
+  if (format==='RIFF') {
+    const url=URL.createObjectURL(file.slice(0,file.size,'image/webp'));
+    try {
+      const img=new Image();
+      await waitForMedia(img,'load',()=>{img.src=url});
+      if(run!==previewRun)return;
+      const canvas=document.createElement('canvas');
+      canvas.width=320;canvas.height=170;
+      // CPU decode avoids the GPU YUV conversion rounding colours differently from the TFT.
+      canvas.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0);
+      target.replaceChildren(canvas);
+    } finally { URL.revokeObjectURL(url); }
+    return;
+  }
   if (format === 'DHM1' || format === 'DHM2') return playPresetPreview({},target,file);
   if (format === 'DHC1' || format === 'DHB1' || format === 'DHF1') return playSavedPreview('',target,file);
   if (!['DHR1','DHZ1','DHZ2','DHP1'].includes(format)) throw new Error('Формат предпросмотра недоступен.');
@@ -757,8 +816,8 @@ async function encodeScreenCard(card, budget = videoLimit(card), progress) {
   comparison.width = canvas.width;
   comparison.height = canvas.height;
   const reader = comparison.getContext('2d', { willReadFrequently: true });
-  async function decodedPixels(jpeg) {
-    const url = URL.createObjectURL(new Blob([jpeg], {type:'image/jpeg'}));
+  async function decodedPixels(bytes,type='image/jpeg') {
+    const url = URL.createObjectURL(new Blob([bytes], {type}));
     try {
       const image = new Image();
       await waitForMedia(image, 'load', () => { image.src = url; });
@@ -810,6 +869,24 @@ async function encodeScreenCard(card, budget = videoLimit(card), progress) {
     total += 4 + bytes.length;
   }
 
+  async function chooseWebp(rgba) {
+    const floor={quality:70,balanced:43,compact:20}[mode];
+    let low=floor,high=97,best;
+    // Use the same frame and 8x8 tile tolerances as JPEG. Search only
+    // opaque photos. Exact RGB565, GIF and video never take this path.
+    for(let i=0;i<7 && low<=high;i++){
+      if(card.abort?.())throw Error("Отменено");
+      const q=i===0 ? floor : Math.floor((low+high)/2);
+      const bytes=await encodeWebp(canvas,rgba,q);
+      if(!bytes)break;
+      if(closeEnough(rgba,await decodedPixels(bytes,'image/webp'),profile.rms,profile.local)){
+        if(!best || bytes.length<best.length)best=bytes;
+        high=q-1;
+      }else low=q+1;
+    }
+    return best;
+  }
+
   async function stillCard() {
     const rgba = context.getImageData(0, 0, 320, 170).data;
     const pixels = rgb565(rgba);
@@ -820,6 +897,13 @@ async function encodeScreenCard(card, budget = videoLimit(card), progress) {
     if (card.kind==='image' && profile) {
       const jpeg=await chooseJpeg(rgba,Math.min(32000,budget-8),mode==='compact');
       if (jpeg) offer(new Blob(['DHC1',new Uint16Array([jpeg.length,100]),jpeg],{type:'application/octet-stream'}));
+      try {
+        const bytes=await chooseWebp(rgba);
+        if(bytes)offer(new Blob([bytes],{type:'image/webp'}));
+      } catch(error) {
+        // The local codec is optional. JPEG and RGB565 also work offline.
+        if(card.abort?.())throw error;
+      }
     }
     if (typeof CompressionStream==='function' && typeof DecompressionStream==='function') {
       const small=document.createElement('canvas');

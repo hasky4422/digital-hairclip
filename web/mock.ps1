@@ -2,7 +2,7 @@ param([int]$Port = 8765)
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:${Port}/")
 $html = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'index.html'))
-$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=63;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
+$state = @{ statusText = 'Привет!'; mode = 'normal'; brightness = 16; developerMode = $false; side = 'left'; clipId = 'Demo'; externalPower = $false; remainingMs = 300000; build=64;feedRevision=1;activeFeed=0;storage = @{usedBytes=5824512;totalBytes=12451840;uploadBytes=5000000} }
 $lastAction = [datetime]::UtcNow
 $lists = @{ normal = @(); moods = @() }
 $library = [ordered]@{}
@@ -37,6 +37,12 @@ try {
                 'GET /' {
                     $response.ContentType = 'text/html; charset=utf-8'
                     $body = $html
+                }
+                { $_ -in 'GET /webp_enc.js','GET /webp_enc.wasm' } {
+                    $response.ContentType = if ($request.Url.AbsolutePath.EndsWith('.wasm')) { 'application/wasm' } else { 'application/javascript' }
+                    $path = Join-Path "$PSScriptRoot/../firmware/.pio/generated" $request.Url.AbsolutePath.TrimStart('/')
+                    if (Test-Path -LiteralPath $path) { $body=[IO.File]::ReadAllBytes($path) }
+                    else { $response.StatusCode=404; $body=[byte[]]@() }
                 }
                 { $_ -in 'GET /feeds.js','GET /media-editor.js','GET /settings.js' } {
                     $response.ContentType = 'application/javascript; charset=utf-8'
@@ -107,7 +113,7 @@ try {
                     $body = [Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress))
                 }
                 'GET /api/ota' {
-                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":63,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
+                    $body = [Text.Encoding]::UTF8.GetBytes('{"build":64,"board":"lilygo-t-display-s3-library-v1","maxSize":2097152,"url":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json","defaultUrl":"https://raw.githubusercontent.com/hasky4422/digital-hairclip/main/ota/manifest.json"}')
                 }
                 'POST /api/ota' {
                     $request.InputStream.CopyTo([IO.Stream]::Null)
